@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::model::Reference;
+use crate::model::{Reference, ReferenceKind};
 use crate::storage;
 
 #[derive(Serialize)]
@@ -97,7 +97,8 @@ pub fn validate(library: &Path, fix: bool) -> Result<ValidateResult> {
                 && is_pdf(&p)
         });
 
-        if !has_pdf && reference.files.is_empty() {
+        // A dataset is cited by its repository record; it has no PDF to hold.
+        if !has_pdf && reference.files.is_empty() && reference.kind != ReferenceKind::Dataset {
             issues.push(format!("no PDF: {}", dir_name));
         }
 
@@ -149,4 +150,28 @@ fn is_pdf(path: &Path) -> bool {
         return false;
     }
     &buf == b"%PDF"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate;
+
+    #[test]
+    fn datasets_are_not_reported_for_lacking_a_pdf() {
+        let library = tempfile::tempdir().unwrap();
+        for (key, kind) in [
+            ("synthetic-paper", ""),
+            ("synthetic-data", "kind = \"dataset\"\n"),
+        ] {
+            let directory = library.path().join(key);
+            std::fs::create_dir(&directory).unwrap();
+            std::fs::write(
+                directory.join("info.toml"),
+                format!("{kind}title = \"Synthetic\"\nauthors = [\"Ada Example\"]\nyear = 2026\n"),
+            )
+            .unwrap();
+        }
+        let result = validate(library.path(), false).unwrap();
+        assert_eq!(result.issues, ["no PDF: synthetic-paper"]);
+    }
 }

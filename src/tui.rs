@@ -2174,6 +2174,19 @@ fn compute_diffs(old: &Reference, new: &Reference) -> Vec<(String, String, Strin
             new.journal.clone().unwrap_or_default(),
         ));
     }
+    for (field, o, n) in [
+        ("volume", &old.volume, &new.volume),
+        ("issue", &old.issue, &new.issue),
+        ("pages", &old.pages, &new.pages),
+    ] {
+        if o != n {
+            diffs.push((
+                field.into(),
+                o.clone().unwrap_or_default(),
+                n.clone().unwrap_or_default(),
+            ));
+        }
+    }
     if old.r#abstract != new.r#abstract && old.r#abstract.is_none() {
         diffs.push(("abstract".into(), String::new(), "(fetched)".into()));
     }
@@ -2181,11 +2194,28 @@ fn compute_diffs(old: &Reference, new: &Reference) -> Vec<(String, String, Strin
     diffs
 }
 
+/// Volume, issue, and pages in the compact form `10(1):75`.
+fn issue_details(r: &Reference) -> Option<String> {
+    let mut details = r.volume.clone().unwrap_or_default();
+    if let Some(issue) = &r.issue {
+        details.push_str(&format!("({issue})"));
+    }
+    if let Some(pages) = &r.pages {
+        if !details.is_empty() {
+            details.push(':');
+        }
+        details.push_str(pages);
+    }
+    (!details.is_empty()).then_some(details)
+}
+
 fn needs_enrich(r: &Reference) -> bool {
     let core_missing = r.year.is_none() || r.year == Some(0) || r.authors.is_empty();
     match r.kind {
-        ReferenceKind::Paper => core_missing || r.r#abstract.is_none() || r.doi.is_none(),
-        ReferenceKind::Book => core_missing || r.publisher.is_none(),
+        ReferenceKind::Paper | ReferenceKind::Conference => {
+            core_missing || r.r#abstract.is_none() || r.doi.is_none()
+        }
+        ReferenceKind::Book | ReferenceKind::Dataset => core_missing || r.publisher.is_none(),
     }
 }
 
@@ -2204,11 +2234,7 @@ fn is_importable(input: &str) -> bool {
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         return true;
     }
-    let path = std::path::PathBuf::from(trimmed);
-    if path.exists() {
-        return true;
-    }
-    false
+    std::path::Path::new(trimmed).exists()
 }
 
 fn picker_rect(area: Rect) -> Rect {
@@ -3457,7 +3483,7 @@ fn draw_preview(f: &mut Frame, app: &App, area: ratatui::layout::Rect, s: &Style
             s_text.add_modifier(Modifier::BOLD),
         )));
 
-        if r.year.is_some() || r.journal.is_some() || r.kind == ReferenceKind::Book {
+        if r.year.is_some() || r.journal.is_some() || r.kind != ReferenceKind::Paper {
             lines.push(Line::from(""));
             let mut parts = Vec::new();
             if let Some(year) = r.year {
@@ -3469,13 +3495,29 @@ fn draw_preview(f: &mut Frame, app: &App, area: ratatui::layout::Rect, s: &Style
                 }
                 parts.push(Span::styled(journal.as_str(), s_dim));
             }
-            if r.kind == ReferenceKind::Book {
+            if let Some(details) = issue_details(r) {
                 if !parts.is_empty() {
                     parts.push(Span::styled(" · ", s_muted));
                 }
-                parts.push(Span::styled("book", s_dim));
+                parts.push(Span::styled(details, s_dim));
+            }
+            let kind_label = match r.kind {
+                ReferenceKind::Paper => None,
+                ReferenceKind::Book => Some("book"),
+                ReferenceKind::Conference => Some("conference"),
+                ReferenceKind::Dataset => Some("dataset"),
+            };
+            if let Some(label) = kind_label {
+                if !parts.is_empty() {
+                    parts.push(Span::styled(" · ", s_muted));
+                }
+                parts.push(Span::styled(label, s_dim));
                 if let Some(edition) = &r.edition {
-                    parts.push(Span::styled(format!(" · {edition} ed."), s_dim));
+                    let edition = match r.kind {
+                        ReferenceKind::Dataset => format!(" · version {edition}"),
+                        _ => format!(" · {edition} ed."),
+                    };
+                    parts.push(Span::styled(edition, s_dim));
                 }
             }
             lines.push(Line::from(parts));
@@ -3489,7 +3531,7 @@ fn draw_preview(f: &mut Frame, app: &App, area: ratatui::layout::Rect, s: &Style
             lines.push(Line::from(""));
         }
 
-        if r.kind == ReferenceKind::Book
+        if r.kind != ReferenceKind::Paper
             && (r.publisher.is_some() || r.series.is_some() || !r.isbn.is_empty())
         {
             let mut details = Vec::new();
@@ -3705,6 +3747,10 @@ impl DedupEntry {
             doi: None,
             arxiv: None,
             journal: None,
+            journal_abbrev: None,
+            volume: None,
+            issue: None,
+            pages: None,
             edition: None,
             publisher: None,
             series: None,
@@ -3876,6 +3922,22 @@ fn draw_dedup(
 mod tests {
     use std::path::Path;
     use std::process::Command;
+
+    #[test]
+    fn issue_details_are_compact() {
+        let mut reference: crate::model::Reference =
+            toml::from_str("title = \"Synthetic article\"\n").unwrap();
+        assert_eq!(super::issue_details(&reference), None);
+        reference.pages = Some("75".into());
+        assert_eq!(super::issue_details(&reference).as_deref(), Some("75"));
+        reference.volume = Some("10".into());
+        assert_eq!(super::issue_details(&reference).as_deref(), Some("10:75"));
+        reference.issue = Some("1".into());
+        assert_eq!(
+            super::issue_details(&reference).as_deref(),
+            Some("10(1):75")
+        );
+    }
 
     use super::{
         LayoutMode, SemanticPassageBlock, formula_cell_size, limited_wrapped_text, picker_rect,

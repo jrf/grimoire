@@ -139,6 +139,9 @@ enum Command {
     /// Update metadata for one exact reference key
     Update {
         key: String,
+        /// Change the type of work (paper, book, conference, dataset)
+        #[arg(long, value_enum)]
+        kind: Option<ReferenceKind>,
         #[arg(long)]
         title: Option<String>,
         /// Replace the author list (repeatable)
@@ -162,6 +165,34 @@ enum Command {
         journal: Option<String>,
         #[arg(long, conflicts_with = "journal")]
         clear_journal: bool,
+        /// Abbreviated journal title used by citation styles
+        #[arg(long)]
+        journal_abbrev: Option<String>,
+        #[arg(long, conflicts_with = "journal_abbrev")]
+        clear_journal_abbrev: bool,
+        #[arg(long)]
+        volume: Option<String>,
+        #[arg(long, conflicts_with = "volume")]
+        clear_volume: bool,
+        #[arg(long)]
+        issue: Option<String>,
+        #[arg(long, conflicts_with = "issue")]
+        clear_issue: bool,
+        /// Page range or article number
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long, conflicts_with = "pages")]
+        clear_pages: bool,
+        /// Publisher (books, proceedings) or repository (datasets)
+        #[arg(long)]
+        publisher: Option<String>,
+        #[arg(long, conflicts_with = "publisher")]
+        clear_publisher: bool,
+        /// Book edition or dataset version
+        #[arg(long)]
+        edition: Option<String>,
+        #[arg(long, conflicts_with = "edition")]
+        clear_edition: bool,
         #[arg(long = "abstract")]
         abstract_text: Option<String>,
         #[arg(long, conflicts_with = "abstract_text")]
@@ -457,6 +488,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Some(Command::Update {
             key,
+            kind,
             title,
             authors,
             clear_authors,
@@ -468,6 +500,18 @@ fn run(cli: Cli) -> Result<()> {
             clear_arxiv,
             journal,
             clear_journal,
+            journal_abbrev,
+            clear_journal_abbrev,
+            volume,
+            clear_volume,
+            issue,
+            clear_issue,
+            pages,
+            clear_pages,
+            publisher,
+            clear_publisher,
+            edition,
+            clear_edition,
             abstract_text,
             clear_abstract,
             add_tags,
@@ -476,7 +520,8 @@ fn run(cli: Cli) -> Result<()> {
         }) => {
             let record = cli::show(&library, &key)?;
             let mut updated = record.reference.clone();
-            let requested = title.is_some()
+            let requested = kind.is_some()
+                || title.is_some()
                 || !authors.is_empty()
                 || clear_authors
                 || year.is_some()
@@ -487,11 +532,26 @@ fn run(cli: Cli) -> Result<()> {
                 || clear_arxiv
                 || journal.is_some()
                 || clear_journal
+                || journal_abbrev.is_some()
+                || clear_journal_abbrev
+                || volume.is_some()
+                || clear_volume
+                || issue.is_some()
+                || clear_issue
+                || pages.is_some()
+                || clear_pages
+                || publisher.is_some()
+                || clear_publisher
+                || edition.is_some()
+                || clear_edition
                 || abstract_text.is_some()
                 || clear_abstract
                 || !add_tags.is_empty()
                 || !remove_tags.is_empty();
             anyhow::ensure!(requested, "No metadata changes were requested");
+            if let Some(value) = kind {
+                updated.kind = value;
+            }
             if let Some(value) = title {
                 updated.title = value;
             }
@@ -520,6 +580,16 @@ fn run(cli: Cli) -> Result<()> {
             } else if clear_journal {
                 updated.journal = None;
             }
+            set_or_clear(
+                &mut updated.journal_abbrev,
+                journal_abbrev,
+                clear_journal_abbrev,
+            );
+            set_or_clear(&mut updated.volume, volume, clear_volume);
+            set_or_clear(&mut updated.issue, issue, clear_issue);
+            set_or_clear(&mut updated.pages, pages, clear_pages);
+            set_or_clear(&mut updated.publisher, publisher, clear_publisher);
+            set_or_clear(&mut updated.edition, edition, clear_edition);
             if let Some(value) = abstract_text {
                 updated.r#abstract = Some(value);
             } else if clear_abstract {
@@ -731,6 +801,15 @@ fn run(cli: Cli) -> Result<()> {
                 Ok(())
             }
         }
+    }
+}
+
+/// Apply an `--field value` / `--clear-field` pair from `grimoire update`.
+fn set_or_clear(target: &mut Option<String>, value: Option<String>, clear: bool) {
+    if let Some(value) = value {
+        *target = Some(value);
+    } else if clear {
+        *target = None;
     }
 }
 
@@ -1303,6 +1382,57 @@ mod tests {
         assert_eq!(authors, ["Ada Example"]);
         assert_eq!(year, Some(2026));
         assert_eq!(edition.as_deref(), Some("2"));
+
+        let cli = Cli::try_parse_from([
+            "grimoire",
+            "update",
+            "example-2026-synthetic",
+            "--kind",
+            "conference",
+            "--journal-abbrev",
+            "Synth Data",
+            "--volume",
+            "10",
+            "--issue",
+            "1",
+            "--pages",
+            "75",
+            "--publisher",
+            "Example Press",
+            "--clear-edition",
+        ])
+        .unwrap();
+        let Some(Command::Update {
+            kind,
+            journal_abbrev,
+            volume,
+            issue,
+            pages,
+            publisher,
+            clear_edition,
+            ..
+        }) = cli.command
+        else {
+            panic!("update command was not parsed");
+        };
+        assert_eq!(kind, Some(ReferenceKind::Conference));
+        assert_eq!(journal_abbrev.as_deref(), Some("Synth Data"));
+        assert_eq!(volume.as_deref(), Some("10"));
+        assert_eq!(issue.as_deref(), Some("1"));
+        assert_eq!(pages.as_deref(), Some("75"));
+        assert_eq!(publisher.as_deref(), Some("Example Press"));
+        assert!(clear_edition);
+        assert!(
+            Cli::try_parse_from([
+                "grimoire",
+                "update",
+                "example-2026-synthetic",
+                "--volume",
+                "10",
+                "--clear-volume",
+            ])
+            .is_err()
+        );
 
         let cli = Cli::try_parse_from([
             "grimoire",

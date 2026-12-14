@@ -142,6 +142,10 @@ fn fetch_arxiv_from_abs(id_clean: &str) -> Result<Reference> {
         doi,
         arxiv: Some(id_clean.to_string()),
         journal: None,
+        journal_abbrev: None,
+        volume: None,
+        issue: None,
+        pages: None,
         edition: None,
         publisher: None,
         series: None,
@@ -423,6 +427,10 @@ fn parse_arxiv_response(xml: &str, arxiv_id: &str) -> Result<Reference> {
         doi,
         arxiv: Some(arxiv_id.to_string()),
         journal: None,
+        journal_abbrev: None,
+        volume: None,
+        issue: None,
+        pages: None,
         edition: None,
         publisher: None,
         series: None,
@@ -485,16 +493,38 @@ fn parse_csl_item(item: &serde_json::Value) -> Reference {
     let journal = str_or_first(&item["container-title"]);
     let abstract_text = item["abstract"].as_str().map(clean_abstract);
 
+    let text = |v: &serde_json::Value| -> Option<String> {
+        str_or_first(v)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let volume = text(&item["volume"]);
+    let issue = text(&item["issue"]);
+    // Journals that number articles instead of pages report `article-number`.
+    let pages = text(&item["page"]).or_else(|| text(&item["article-number"]));
+
+    // Repository deposits (DataCite DOIs resolved through doi.org) are typed
+    // `dataset` and name the repository as publisher.
+    let is_dataset = item["type"].as_str() == Some("dataset");
+
     Reference {
-        kind: ReferenceKind::Paper,
+        kind: if is_dataset {
+            ReferenceKind::Dataset
+        } else {
+            ReferenceKind::Paper
+        },
         title,
         authors,
         year,
         doi,
         arxiv: None,
         journal,
-        edition: None,
-        publisher: None,
+        journal_abbrev: None,
+        volume,
+        issue,
+        pages,
+        edition: text(&item["version"]).filter(|_| is_dataset),
+        publisher: text(&item["publisher"]).filter(|_| is_dataset),
         series: None,
         isbn: vec![],
         tags: vec![],
@@ -989,6 +1019,58 @@ mod tests {
         assert_eq!(r2.title, "Attention Is All You Need");
         assert_eq!(r2.journal.as_deref(), Some("NeurIPS"));
         assert_eq!(r2.year, Some(2017));
+    }
+
+    #[test]
+    fn parses_volume_issue_and_pages_from_csl_items() {
+        let article = serde_json::json!({
+            "title": ["Synthetic article"],
+            "container-title": ["Synthetic Data"],
+            "volume": "10",
+            "issue": "1",
+            "page": "569-578",
+            "publisher": "Example Press",
+            "type": "journal-article"
+        });
+        let r = parse_csl_item(&article);
+        assert_eq!(r.kind, crate::model::ReferenceKind::Paper);
+        assert_eq!(r.volume.as_deref(), Some("10"));
+        assert_eq!(r.issue.as_deref(), Some("1"));
+        assert_eq!(r.pages.as_deref(), Some("569-578"));
+        // Publisher and version are only kept for datasets.
+        assert!(r.publisher.is_none());
+        assert!(r.edition.is_none());
+
+        let numbered = serde_json::json!({
+            "title": ["Synthetic article"],
+            "volume": "11",
+            "article-number": "539"
+        });
+        let r = parse_csl_item(&numbered);
+        assert_eq!(r.pages.as_deref(), Some("539"));
+        assert!(r.issue.is_none());
+
+        let bare = parse_csl_item(&serde_json::json!({"title": "Synthetic article", "page": " "}));
+        assert!(bare.volume.is_none());
+        assert!(bare.pages.is_none());
+    }
+
+    #[test]
+    fn parses_dataset_csl_items() {
+        let dataset = serde_json::json!({
+            "type": "dataset",
+            "title": "Synthetic dataset",
+            "author": [{"family": "Example", "given": "Ada"}],
+            "issued": {"date-parts": [[2026]]},
+            "publisher": "Example Repository",
+            "version": "3.1",
+            "DOI": "10.0000/synthetic.data"
+        });
+        let r = parse_csl_item(&dataset);
+        assert_eq!(r.kind, crate::model::ReferenceKind::Dataset);
+        assert_eq!(r.publisher.as_deref(), Some("Example Repository"));
+        assert_eq!(r.edition.as_deref(), Some("3.1"));
+        assert_eq!(r.year, Some(2026));
     }
 
     fn oa_package(path: &str, contents: &[u8]) -> Vec<u8> {
