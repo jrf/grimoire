@@ -95,6 +95,8 @@ pub fn to_bibtex(cite_key: &str, r: &Reference) -> String {
     let entry_type = match r.kind {
         ReferenceKind::Paper => "article",
         ReferenceKind::Book => "book",
+        ReferenceKind::Conference => "inproceedings",
+        ReferenceKind::Dataset => "misc",
     };
     let mut bib = format!("@{entry_type}{{{cite_key},\n");
     bib.push_str(&format!("  title = {{{}}},\n", r.title));
@@ -111,7 +113,20 @@ pub fn to_bibtex(cite_key: &str, r: &Reference) -> String {
         bib.push_str(&format!("  year = {{{year}}},\n"));
     }
     if let Some(ref journal) = r.journal {
-        bib.push_str(&format!("  journal = {{{journal}}},\n"));
+        let field = match r.kind {
+            ReferenceKind::Conference => "booktitle",
+            _ => "journal",
+        };
+        bib.push_str(&format!("  {field} = {{{journal}}},\n"));
+    }
+    if let Some(ref volume) = r.volume {
+        bib.push_str(&format!("  volume = {{{volume}}},\n"));
+    }
+    if let Some(ref issue) = r.issue {
+        bib.push_str(&format!("  number = {{{issue}}},\n"));
+    }
+    if let Some(ref pages) = r.pages {
+        bib.push_str(&format!("  pages = {{{pages}}},\n"));
     }
     if let Some(ref publisher) = r.publisher {
         bib.push_str(&format!("  publisher = {{{publisher}}},\n"));
@@ -149,6 +164,15 @@ struct HayagrivaEntry {
     date: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<HayagrivaParent>,
+    /// Page range or article number within the parent.
+    #[serde(rename = "page-range", skip_serializing_if = "Option::is_none")]
+    page_range: Option<String>,
+    /// Repository holding a dataset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publisher: Option<String>,
+    /// Dataset version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edition: Option<String>,
     #[serde(rename = "serial-number", skip_serializing_if = "Option::is_none")]
     serial_number: Option<HayagrivaSerial>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,12 +181,27 @@ struct HayagrivaEntry {
     r#abstract: Option<String>,
 }
 
-/// The containing work (e.g. the journal a paper appears in).
+/// The containing work (e.g. the journal or proceedings a paper appears in).
 #[derive(Serialize)]
 struct HayagrivaParent {
     #[serde(rename = "type")]
     entry_type: String,
-    title: String,
+    title: HayagrivaTitle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publisher: Option<String>,
+}
+
+/// A title, optionally with the abbreviated form citation styles use for
+/// journal names.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum HayagrivaTitle {
+    Plain(String),
+    WithShort { value: String, short: String },
 }
 
 /// Identifiers Hayagriva groups under `serial-number`.
@@ -184,19 +223,42 @@ fn to_hayagriva(r: &Reference) -> HayagrivaEntry {
         None
     };
 
+    let is_conference = r.kind == ReferenceKind::Conference;
+    let is_dataset = r.kind == ReferenceKind::Dataset;
+
     HayagrivaEntry {
         entry_type: match r.kind {
-            ReferenceKind::Paper => "article",
+            ReferenceKind::Paper | ReferenceKind::Conference => "article",
             ReferenceKind::Book => "book",
+            ReferenceKind::Dataset => "repository",
         }
         .to_string(),
         title: r.title.clone(),
         author: r.authors.iter().map(|a| family_given(a)).collect(),
         date: r.year,
+        // A journal article sits in a periodical (with volume and issue); a
+        // conference paper sits in proceedings (with their publisher).
         parent: r.journal.clone().map(|title| HayagrivaParent {
-            entry_type: "periodical".to_string(),
-            title,
+            entry_type: if is_conference {
+                "proceedings"
+            } else {
+                "periodical"
+            }
+            .to_string(),
+            title: match r.journal_abbrev.clone() {
+                Some(short) => HayagrivaTitle::WithShort {
+                    value: title,
+                    short,
+                },
+                None => HayagrivaTitle::Plain(title),
+            },
+            volume: r.volume.clone(),
+            issue: r.issue.clone(),
+            publisher: r.publisher.clone().filter(|_| is_conference),
         }),
+        page_range: r.pages.clone(),
+        publisher: r.publisher.clone().filter(|_| is_dataset),
+        edition: r.edition.clone().filter(|_| is_dataset),
         serial_number: serial,
         // Hayagriva's Chicago styles link DOI serial numbers, but do not render
         // arXiv serial numbers as links. Give arXiv-only works an explicit URL.
@@ -251,5 +313,152 @@ mod tests {
 
         let yaml = serde_norway::to_string(&to_hayagriva(&reference)).unwrap();
         assert!(yaml.contains("url: https://arxiv.org/abs/2601.01234v2"));
+    }
+
+    fn hayagriva(source: &str) -> serde_norway::Value {
+        let reference: Reference = toml::from_str(source).unwrap();
+        serde_norway::to_value(to_hayagriva(&reference)).unwrap()
+    }
+
+    fn yaml(source: &str) -> serde_norway::Value {
+        serde_norway::from_str(source).unwrap()
+    }
+
+    /// An entry with only a journal name must export exactly as it did before
+    /// volume, issue, and page fields existed.
+    #[test]
+    fn journal_only_articles_export_a_bare_periodical() {
+        let exported = hayagriva(
+            r#"
+            title = "Synthetic article"
+            authors = ["Ada Example"]
+            year = 2026
+            journal = "Synthetic Data"
+            doi = "10.0000/synthetic"
+            "#,
+        );
+        assert_eq!(
+            exported,
+            yaml(concat!(
+                "type: article\n",
+                "title: Synthetic article\n",
+                "author: ['Example, Ada']\n",
+                "date: 2026\n",
+                "parent: {type: periodical, title: Synthetic Data}\n",
+                "serial-number: {doi: 10.0000/synthetic}\n",
+            ))
+        );
+    }
+
+    #[test]
+    fn exports_volume_issue_pages_and_abbreviated_journal() {
+        let exported = hayagriva(
+            r#"
+            title = "Synthetic article"
+            authors = ["Ada Example"]
+            year = 2026
+            journal = "Synthetic Data"
+            journal_abbrev = "Synth Data"
+            volume = "10"
+            issue = "1"
+            pages = "75"
+            "#,
+        );
+        assert_eq!(
+            exported,
+            yaml(concat!(
+                "type: article\n",
+                "title: Synthetic article\n",
+                "author: ['Example, Ada']\n",
+                "date: 2026\n",
+                "parent:\n",
+                "  type: periodical\n",
+                "  title: {value: Synthetic Data, short: Synth Data}\n",
+                "  volume: '10'\n",
+                "  issue: '1'\n",
+                "page-range: '75'\n",
+            ))
+        );
+    }
+
+    #[test]
+    fn exports_conference_papers_inside_proceedings() {
+        let exported = hayagriva(
+            r#"
+            kind = "conference"
+            title = "Synthetic conference paper"
+            authors = ["Ada Example"]
+            year = 2026
+            journal = "Synthetic Computing – SYNTH 2026"
+            pages = "569–578"
+            publisher = "Example Press"
+            "#,
+        );
+        assert_eq!(
+            exported,
+            yaml(concat!(
+                "type: article\n",
+                "title: Synthetic conference paper\n",
+                "author: ['Example, Ada']\n",
+                "date: 2026\n",
+                "parent:\n",
+                "  type: proceedings\n",
+                "  title: Synthetic Computing – SYNTH 2026\n",
+                "  publisher: Example Press\n",
+                "page-range: 569–578\n",
+            ))
+        );
+    }
+
+    #[test]
+    fn exports_datasets_as_repository_entries() {
+        let exported = hayagriva(
+            r#"
+            kind = "dataset"
+            title = "Synthetic dataset"
+            authors = ["Vera Example, Ada"]
+            year = 2026
+            doi = "10.0000/synthetic.data"
+            edition = "3.1"
+            publisher = "Example Repository"
+            "#,
+        );
+        assert_eq!(
+            exported,
+            yaml(concat!(
+                "type: repository\n",
+                "title: Synthetic dataset\n",
+                "author: ['Vera Example, Ada']\n",
+                "date: 2026\n",
+                "publisher: Example Repository\n",
+                "edition: '3.1'\n",
+                "serial-number: {doi: 10.0000/synthetic.data}\n",
+            ))
+        );
+    }
+
+    #[test]
+    fn exports_conference_and_dataset_bibtex_types() {
+        let conference: Reference = toml::from_str(
+            r#"
+            kind = "conference"
+            title = "Synthetic conference paper"
+            journal = "SYNTH 2026"
+            volume = "4"
+            issue = "2"
+            pages = "1-9"
+            "#,
+        )
+        .unwrap();
+        let bibtex = to_bibtex("example-2026-synthetic", &conference);
+        assert!(bibtex.starts_with("@inproceedings{example-2026-synthetic,"));
+        assert!(bibtex.contains("booktitle = {SYNTH 2026}"));
+        assert!(bibtex.contains("volume = {4}"));
+        assert!(bibtex.contains("number = {2}"));
+        assert!(bibtex.contains("pages = {1-9}"));
+
+        let dataset: Reference =
+            toml::from_str("kind = \"dataset\"\ntitle = \"Synthetic dataset\"\n").unwrap();
+        assert!(to_bibtex("example-2026-data", &dataset).starts_with("@misc{example-2026-data,"));
     }
 }

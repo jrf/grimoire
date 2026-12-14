@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::metadata;
-use crate::model::Reference;
+use crate::model::{Reference, ReferenceKind};
 use crate::storage;
 
 #[derive(Debug, Serialize)]
@@ -172,12 +172,16 @@ pub(crate) fn find_duplicate_paths(library: &Path) -> Result<Vec<Vec<PathBuf>>> 
             Ok(reference) => reference,
             Err(_) => continue,
         };
-        union_value(
-            &mut parent,
-            &mut titles,
-            normalized(&reference.title),
-            index,
-        );
+        // A dataset and the paper describing it often share a title; they are
+        // different works, so titles only match within datasets or outside them.
+        let title = normalized(&reference.title).map(|title| {
+            if reference.kind == ReferenceKind::Dataset {
+                format!("dataset\u{0}{title}")
+            } else {
+                title
+            }
+        });
+        union_value(&mut parent, &mut titles, title, index);
         if let Some(doi) = reference.doi {
             union_value(&mut parent, &mut dois, normalized(&doi), index);
         }
@@ -247,6 +251,36 @@ pub(crate) fn unique_trash_path(trash: &Path, key: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::run;
+
+    #[test]
+    fn a_dataset_and_its_paper_sharing_a_title_are_not_duplicates() {
+        let library = tempfile::tempdir().unwrap();
+        write_reference(
+            library.path(),
+            "synthetic-paper",
+            "Synthetic Set",
+            "10.0/paper",
+        );
+        write_reference(
+            library.path(),
+            "synthetic-data",
+            "Synthetic Set",
+            "10.0/data",
+        );
+        let info = library.path().join("synthetic-data").join("info.toml");
+        let contents = std::fs::read_to_string(&info).unwrap();
+        std::fs::write(&info, format!("kind = \"dataset\"\n{contents}")).unwrap();
+        assert!(run(library.path(), &[], false).unwrap().groups.is_empty());
+
+        // The same DOI is still a duplicate, whatever the kinds.
+        write_reference(
+            library.path(),
+            "synthetic-copy",
+            "Another Title",
+            "10.0/data",
+        );
+        assert_eq!(run(library.path(), &[], false).unwrap().groups.len(), 1);
+    }
 
     fn write_reference(library: &std::path::Path, key: &str, title: &str, doi: &str) {
         let directory = library.join(key);

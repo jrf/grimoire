@@ -199,10 +199,18 @@ pub fn changes(before: &Reference, after: &Reference) -> Result<Vec<FieldChange>
     let after = after
         .as_object()
         .context("Reference did not serialize as an object")?;
-    Ok(before
-        .iter()
-        .filter_map(|(field, value)| {
-            let next = after.get(field)?;
+    // Fields at their default (`kind = paper`, an empty `isbn`) are omitted
+    // when serialized, so walk the fields of both sides: a field present on
+    // only one side has changed.
+    let mut fields: Vec<&String> = before.keys().chain(after.keys()).collect();
+    fields.sort();
+    fields.dedup();
+    let null = serde_json::Value::Null;
+    Ok(fields
+        .into_iter()
+        .filter_map(|field| {
+            let value = before.get(field).unwrap_or(&null);
+            let next = after.get(field).unwrap_or(&null);
             (value != next).then(|| FieldChange {
                 field: field.clone(),
                 before: value.clone(),
@@ -214,7 +222,32 @@ pub fn changes(before: &Reference, after: &Reference) -> Result<Vec<FieldChange>
 
 #[cfg(test)]
 mod tests {
-    use super::{citation, list, print_json, reference_dir};
+    use super::{changes, citation, list, print_json, reference_dir};
+    use crate::model::{Reference, ReferenceKind};
+
+    #[test]
+    fn changes_report_fields_omitted_at_their_default() {
+        let before: Reference = toml::from_str("title = \"Synthetic work\"\n").unwrap();
+        assert!(changes(&before, &before).unwrap().is_empty());
+
+        let mut after = before.clone();
+        after.kind = ReferenceKind::Dataset;
+        after.volume = Some("10".into());
+        let fields = changes(&before, &after)
+            .unwrap()
+            .into_iter()
+            .map(|change| change.field)
+            .collect::<Vec<_>>();
+        assert_eq!(fields, ["kind", "volume"]);
+
+        // ...and in the other direction, back to the default.
+        let fields = changes(&after, &before)
+            .unwrap()
+            .into_iter()
+            .map(|change| change.field)
+            .collect::<Vec<_>>();
+        assert_eq!(fields, ["kind", "volume"]);
+    }
 
     #[test]
     fn citation_formats_are_noninteractive() {

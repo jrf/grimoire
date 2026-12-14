@@ -40,6 +40,7 @@ pub fn enrich_entry(dir: &Path, r: &Reference) -> Result<Option<Reference>> {
     };
 
     let mut updated = r.clone();
+    let had_doi = r.doi.is_some();
 
     if updated.year.is_none() || updated.year == Some(0) {
         updated.year = fetched.year;
@@ -59,6 +60,51 @@ pub fn enrich_entry(dir: &Path, r: &Reference) -> Result<Option<Reference>> {
     if updated.journal.is_none() {
         updated.journal = fetched.journal;
     }
+    if had_doi {
+        fill_issue_details(&mut updated, fetched.volume, fetched.issue, fetched.pages);
+    }
 
     Ok(Some(updated))
+}
+
+/// Fill missing volume, issue, and pages. Callers only do this for an entry
+/// that already carried a DOI: a title search can land on a different version
+/// of the work (a preprint, a correction), whose issue details would not belong
+/// to this entry.
+fn fill_issue_details(
+    updated: &mut Reference,
+    volume: Option<String>,
+    issue: Option<String>,
+    pages: Option<String>,
+) {
+    if updated.volume.is_none() {
+        updated.volume = volume;
+    }
+    if updated.issue.is_none() {
+        updated.issue = issue;
+    }
+    if updated.pages.is_none() {
+        updated.pages = pages;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fill_issue_details;
+    use crate::model::Reference;
+
+    #[test]
+    fn issue_details_fill_gaps_without_overwriting() {
+        let mut reference: Reference =
+            toml::from_str("title = \"Synthetic article\"\nvolume = \"10\"\n").unwrap();
+        fill_issue_details(
+            &mut reference,
+            Some("99".into()),
+            Some("1".into()),
+            Some("75".into()),
+        );
+        assert_eq!(reference.volume.as_deref(), Some("10"));
+        assert_eq!(reference.issue.as_deref(), Some("1"));
+        assert_eq!(reference.pages.as_deref(), Some("75"));
+    }
 }

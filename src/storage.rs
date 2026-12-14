@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use slug::slugify;
 
-use crate::model::Reference;
+use crate::model::{Reference, ReferenceKind};
 
 pub fn create_ref_dir(library: &Path, reference: &Reference) -> Result<PathBuf> {
     let dir_name = make_dir_name(reference);
@@ -69,7 +69,12 @@ pub fn find_duplicate(
                 return Ok(Some((dir, "doi")));
             }
         }
+        // A dataset and the paper describing it often share a title; they are
+        // different works, so a title only matches within the same side.
+        let same_side =
+            (existing.kind == ReferenceKind::Dataset) == (reference.kind == ReferenceKind::Dataset);
         if let Some(ref title) = want_title
+            && same_side
             && existing.title.trim().to_lowercase() == *title
         {
             return Ok(Some((dir, "title")));
@@ -150,6 +155,42 @@ fn last_name(author: &str) -> String {
     }
 
     (*last_token).to_string()
+}
+
+#[cfg(test)]
+mod duplicate_tests {
+    use super::find_duplicate;
+    use crate::model::Reference;
+
+    #[test]
+    fn a_dataset_is_not_a_title_duplicate_of_its_paper() {
+        let library = tempfile::tempdir().unwrap();
+        let paper = library.path().join("example-2026-synthetic");
+        std::fs::create_dir(&paper).unwrap();
+        std::fs::write(
+            paper.join("info.toml"),
+            "title = \"Synthetic Set\"\ndoi = \"10.0/paper\"\n",
+        )
+        .unwrap();
+
+        let dataset: Reference =
+            toml::from_str("kind = \"dataset\"\ntitle = \"Synthetic Set\"\ndoi = \"10.0/data\"\n")
+                .unwrap();
+        assert!(find_duplicate(library.path(), &dataset).unwrap().is_none());
+
+        let same_title: Reference = toml::from_str("title = \"synthetic set\"\n").unwrap();
+        let (_, reason) = find_duplicate(library.path(), &same_title)
+            .unwrap()
+            .unwrap();
+        assert_eq!(reason, "title");
+
+        // A shared DOI is a duplicate whatever the kinds.
+        let same_doi: Reference =
+            toml::from_str("kind = \"dataset\"\ntitle = \"Other\"\ndoi = \"10.0/PAPER\"\n")
+                .unwrap();
+        let (_, reason) = find_duplicate(library.path(), &same_doi).unwrap().unwrap();
+        assert_eq!(reason, "doi");
+    }
 }
 
 #[cfg(test)]
