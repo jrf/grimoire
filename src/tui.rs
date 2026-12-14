@@ -2234,11 +2234,7 @@ fn is_importable(input: &str) -> bool {
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         return true;
     }
-    let path = std::path::PathBuf::from(trimmed);
-    if path.exists() {
-        return true;
-    }
-    false
+    std::path::Path::new(trimmed).exists()
 }
 
 fn picker_rect(area: Rect) -> Rect {
