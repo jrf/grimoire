@@ -2,9 +2,10 @@
 //!
 //! Browser extensions run in a sandbox and cannot spawn `grimoire` directly.
 //! The only supported bridge is native messaging: the browser launches a host
-//! process (this module, via `grimoire browser-host`) and exchanges messages
+//! process (this module, via `grimoire browser host`) and exchanges messages
 //! over stdio. Each message is a little-endian `u32` length prefix followed by
-//! that many bytes of UTF-8 JSON.
+//! that many bytes of UTF-8 JSON. `grimoire browser install`
+//! (`browser_setup.rs`) connects the browsers to this host.
 //!
 //! Request (from the extension):
 //! ```json
@@ -18,7 +19,7 @@
 //! ```
 
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -173,126 +174,6 @@ fn write_message(writer: &mut impl Write, response: &Response) -> Result<()> {
     writer.write_all(&payload)?;
     writer.flush()?;
     Ok(())
-}
-
-/// A browser family that supports native messaging, with the per-user directory
-/// where its host manifests live and the allow-list key it expects.
-struct Target {
-    /// Directory (relative to the user's home) holding `NativeMessagingHosts`.
-    dirs: Vec<PathBuf>,
-    /// `true` for Chromium-family browsers (`allowed_origins`, IDs formatted as
-    /// `chrome-extension://<id>/`); `false` for Firefox (`allowed_extensions`).
-    chromium: bool,
-}
-
-/// Native-messaging manifest. Chromium browsers read `allowed_origins`; Firefox
-/// reads `allowed_extensions`. Only one is serialized per target.
-#[derive(Serialize)]
-struct Manifest<'a> {
-    name: &'a str,
-    description: &'a str,
-    path: String,
-    #[serde(rename = "type")]
-    kind: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    allowed_origins: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    allowed_extensions: Option<Vec<String>>,
-}
-
-/// Write `com.grimoire.host.json` into every browser manifest directory that
-/// exists (or can be created) for the current user, returning the paths written.
-pub fn install_manifests(binary: &Path, extension_ids: &[String]) -> Result<Vec<PathBuf>> {
-    let binary = binary
-        .canonicalize()
-        .unwrap_or_else(|_| binary.to_path_buf());
-    let mut written = Vec::new();
-    for target in manifest_targets() {
-        let allowed_origins = target.chromium.then(|| {
-            extension_ids
-                .iter()
-                .map(|id| format!("chrome-extension://{id}/"))
-                .collect::<Vec<_>>()
-        });
-        let allowed_extensions = (!target.chromium).then(|| extension_ids.to_vec());
-        let manifest = Manifest {
-            name: HOST_NAME,
-            description: "Grimoire scholarly library importer",
-            path: binary.to_string_lossy().to_string(),
-            kind: "stdio",
-            allowed_origins,
-            allowed_extensions,
-        };
-        let body = serde_json::to_string_pretty(&manifest)?;
-        for dir in &target.dirs {
-            // Only install where the browser's profile root already exists, so we
-            // don't scatter directories for browsers that aren't installed.
-            let Some(parent) = dir.parent() else { continue };
-            if !parent.exists() {
-                continue;
-            }
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("Failed to create {}", dir.display()))?;
-            let path = dir.join(format!("{HOST_NAME}.json"));
-            std::fs::write(&path, &body)
-                .with_context(|| format!("Failed to write {}", path.display()))?;
-            written.push(path);
-        }
-    }
-    Ok(written)
-}
-
-/// Per-platform native-messaging manifest directories for the supported
-/// browsers. Safari does not use this mechanism; its extension talks to grimoire
-/// through the app wrapper produced by `safari-web-extension-converter` (see the
-/// browser extension README).
-fn manifest_targets() -> Vec<Target> {
-    let Some(home) = dirs::home_dir() else {
-        return Vec::new();
-    };
-
-    #[cfg(target_os = "macos")]
-    let (chromium_roots, firefox_root): (Vec<PathBuf>, PathBuf) = {
-        let app = home.join("Library/Application Support");
-        (
-            vec![
-                app.join("Google/Chrome"),
-                app.join("Chromium"),
-                app.join("Microsoft Edge"),
-                app.join("BraveSoftware/Brave-Browser"),
-                app.join("Vivaldi"),
-            ],
-            home.join("Library/Application Support/Mozilla"),
-        )
-    };
-
-    #[cfg(not(target_os = "macos"))]
-    let (chromium_roots, firefox_root): (Vec<PathBuf>, PathBuf) = {
-        let config = home.join(".config");
-        (
-            vec![
-                config.join("google-chrome"),
-                config.join("chromium"),
-                config.join("microsoft-edge"),
-                config.join("BraveSoftware/Brave-Browser"),
-                config.join("vivaldi"),
-            ],
-            home.join(".mozilla"),
-        )
-    };
-
-    let mut targets = vec![Target {
-        dirs: chromium_roots
-            .into_iter()
-            .map(|root| root.join("NativeMessagingHosts"))
-            .collect(),
-        chromium: true,
-    }];
-    targets.push(Target {
-        dirs: vec![firefox_root.join("native-messaging-hosts")],
-        chromium: false,
-    });
-    targets
 }
 
 #[cfg(test)]
