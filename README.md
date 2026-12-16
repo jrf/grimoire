@@ -135,20 +135,15 @@ JavaScript-rendered and bot-protected pages (IEEE Xplore, MDPI behind Cloudflare
 
 ## Browser extension
 
-Add the paper you're viewing to your library from **Chrome, Edge, Brave,
-Vivaldi, Firefox, or Safari** — one click or ⌘⇧G / Ctrl+Shift+G. The extension
-sends the current tab (arXiv, DOI, PubMed, publisher page, or PDF link) to the
-same smart importer above. Nothing leaves your machine: it talks to a local
-`grimoire browser-host` process via the browser's native-messaging protocol.
+Add the paper you're viewing from **Chrome, Edge, Brave, Vivaldi, Arc, or Firefox** with one click, ⌘⇧G / Ctrl+Shift+G, or the right-click menu. The extension sends the tab (arXiv, DOI, PubMed, publisher page, or PDF link) to the importer above. Nothing leaves the machine: the browser starts `grimoire` for each request through native messaging.
 
 ```sh
-just build-extension                          # writes dist/chrome and dist/firefox
-# load dist/chrome (or dist/firefox) as an unpacked extension, then:
-grimoire install-browser-host --extension-id <extension-id>
+grimoire browser install     # write the extension, connect every installed browser
+grimoire browser status      # which browsers are connected, to which library
+grimoire browser uninstall   # disconnect them again
 ```
 
-Full setup, Safari packaging, and troubleshooting are in
-[`extension/README.md`](extension/README.md).
+`install` prints the folder to load: `chrome://extensions` → Developer mode → **Load unpacked**, or in Firefox `about:debugging` → **Load Temporary Add-on**. The extension uses the library that was active at install time; run `install` again to switch, or after upgrading grimoire. Details, Safari, and troubleshooting are in [`extension/README.md`](extension/README.md).
 
 ## Semantic search
 

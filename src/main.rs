@@ -1,5 +1,6 @@
 mod backfill;
 mod browser_host;
+mod browser_setup;
 mod cli;
 mod config;
 mod dedup;
@@ -281,18 +282,32 @@ enum Command {
         /// Shell to generate completions for
         shell: clap_complete::Shell,
     },
-    /// Run the browser native-messaging host (launched by the browser, not by hand)
-    BrowserHost,
-    /// Install native-messaging manifests so browser extensions can reach grimoire
-    InstallBrowserHost {
-        /// Extension IDs allowed to connect (repeatable; Chrome/Edge use these
-        /// as `allowed_origins`, Firefox uses them as `allowed_extensions`)
-        #[arg(long = "extension-id")]
-        extension_ids: Vec<String>,
-        /// Absolute path to the grimoire binary to launch (defaults to the
-        /// current executable)
+    /// Connect the Chrome and Firefox extensions (see `grimoire browser install`)
+    Browser {
+        #[command(subcommand)]
+        action: BrowserAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum BrowserAction {
+    /// Write the extension and connect every installed browser to this library
+    Install {
+        /// grimoire binary the browser should start (defaults to this one)
         #[arg(long)]
         binary: Option<PathBuf>,
+    },
+    /// Show which browsers are connected, and to which library
+    Status,
+    /// Disconnect every browser (the extension files are kept)
+    Uninstall,
+    /// Native-messaging host; started by the browser, not by hand
+    #[command(hide = true)]
+    Host {
+        /// Arguments the browser appends (the caller's origin or add-on ID),
+        /// accepted and ignored
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        browser_args: Vec<String>,
     },
 }
 
@@ -770,38 +785,122 @@ fn run(cli: Cli) -> Result<()> {
             clap_complete::generate(shell, &mut cmd, name, &mut std::io::stdout());
             Ok(())
         }
-        Some(Command::BrowserHost) => {
-            anyhow::ensure!(!cli.json, "--json is not valid for the browser host");
-            browser_host::run(&config)
+        Some(Command::Browser { action }) => run_browser(action, &config, cli.json),
+    }
+}
+
+fn run_browser(action: BrowserAction, config: &Config, json: bool) -> Result<()> {
+    match action {
+        BrowserAction::Host { .. } => {
+            anyhow::ensure!(!json, "--json is not valid for the browser host");
+            browser_host::run(config)
         }
-        Some(Command::InstallBrowserHost {
-            extension_ids,
-            binary,
-        }) => {
+        BrowserAction::Install { binary } => {
             let binary = match binary {
                 Some(path) => path,
                 None => std::env::current_exe()
-                    .context("Failed to determine the current grimoire executable path")?,
+                    .context("Could not find the grimoire executable; pass --binary")?,
             };
-            let installed = browser_host::install_manifests(&binary, &extension_ids)?;
-            if cli.json {
-                cli::print_json(serde_json::json!({
-                    "binary": binary,
-                    "manifests": installed,
-                }))
-            } else {
-                if installed.is_empty() {
-                    println!("No supported browser manifest directories found for this platform.");
-                } else {
-                    println!("Installed native-messaging manifests:");
-                    for path in &installed {
-                        println!("  → {}", path.display());
-                    }
-                }
-                Ok(())
+            let binary = binary
+                .canonicalize()
+                .with_context(|| format!("No grimoire binary at {}", binary.display()))?;
+            let report = browser_setup::install(&binary, &config.library_dir())?;
+            if json {
+                return cli::print_json(report);
             }
+            print_browser_install(&report);
+            Ok(())
+        }
+        BrowserAction::Status => {
+            let statuses = browser_setup::status()?;
+            if json {
+                return cli::print_json(statuses);
+            }
+            if statuses.is_empty() {
+                println!("No supported browser is installed.");
+            }
+            for status in &statuses {
+                let name = &status.name;
+                match status.state {
+                    browser_setup::State::Connected => {
+                        let library = status.library.as_deref().unwrap_or(Path::new("?"));
+                        println!("{name:16} connected → {}", library.display());
+                    }
+                    browser_setup::State::NotConnected => println!("{name:16} not connected"),
+                    browser_setup::State::Broken => println!(
+                        "{name:16} broken: {}; run `grimoire browser install` again",
+                        status.problem.as_deref().unwrap_or("unknown problem")
+                    ),
+                }
+            }
+            if !statuses
+                .iter()
+                .any(|status| status.state == browser_setup::State::Connected)
+                && !statuses.is_empty()
+            {
+                println!("\nRun `grimoire browser install` to connect the extension.");
+            }
+            Ok(())
+        }
+        BrowserAction::Uninstall => {
+            let removed = browser_setup::uninstall()?;
+            let extension_dir = browser_setup::extension_dir()?;
+            if json {
+                return cli::print_json(serde_json::json!({
+                    "disconnected": removed,
+                    "extension_dir": extension_dir,
+                }));
+            }
+            if removed.is_empty() {
+                println!("Grimoire was not connected to any browser.");
+            }
+            for name in &removed {
+                println!("Disconnected {name}.");
+            }
+            println!(
+                "Remove the extension itself from the browser. Its files are in {}.",
+                extension_dir.display()
+            );
+            Ok(())
         }
     }
+}
+
+fn print_browser_install(report: &browser_setup::InstallReport) {
+    let names: Vec<&str> = report.browsers.iter().map(|b| b.name.as_str()).collect();
+    println!("Connected grimoire to {}.", names.join(", "));
+    println!("  library    {}", report.library.display());
+    println!("  extension  {}", report.extension_dir.display());
+    let has = |engine| report.browsers.iter().any(|b| b.engine == engine);
+    let bundle = |engine| {
+        report
+            .browsers
+            .iter()
+            .find(|b| b.engine == engine)
+            .map(|b| b.bundle.display().to_string())
+            .unwrap_or_default()
+    };
+    if has(browser_setup::Engine::Chromium) {
+        println!();
+        println!("Chrome, Edge, Brave, Vivaldi, Arc (once):");
+        println!("  1. Open chrome://extensions and turn on \"Developer mode\"");
+        println!(
+            "  2. Click \"Load unpacked\" and choose {}",
+            bundle(browser_setup::Engine::Chromium)
+        );
+    }
+    if has(browser_setup::Engine::Firefox) {
+        println!();
+        println!("Firefox (each browser start, while the add-on is unsigned):");
+        println!("  1. Open about:debugging#/runtime/this-firefox");
+        println!(
+            "  2. Click \"Load Temporary Add-on\" and choose {}/manifest.json",
+            bundle(browser_setup::Engine::Firefox)
+        );
+    }
+    println!();
+    println!("After upgrading grimoire, run `grimoire browser install` again and reload");
+    println!("the extension.");
 }
 
 /// Apply an `--field value` / `--clear-field` pair from `grimoire update`.

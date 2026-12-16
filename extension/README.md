@@ -1,95 +1,99 @@
 # Grimoire browser extension
 
-Send the paper you're looking at — an arXiv abstract, a DOI/publisher landing
-page, a PubMed record, or a direct PDF link — straight into your local Grimoire
-library with one click or a keyboard shortcut (⌘⇧G / Ctrl+Shift+G).
+Send the paper you're looking at (an arXiv abstract, a DOI or publisher landing
+page, a PubMed record, or a direct PDF link) to your local Grimoire library with
+one click, a keyboard shortcut (⌘⇧G / Ctrl+Shift+G), or the right-click menu.
 
-Works in **Chrome, Edge, Brave, Vivaldi, Firefox, and Safari**. There is no
-server and nothing leaves your machine: the extension talks to the `grimoire`
-binary on your computer through the browser's [native messaging] protocol.
+Works in **Chrome, Edge, Brave, Vivaldi, Arc, and Firefox**. There is no server
+and nothing leaves your machine: the extension talks to the `grimoire` binary on
+your computer through the browser's [native messaging] protocol.
 
 ## How it works
 
 ```
-browser extension  ──native messaging──▶  grimoire browser-host  ──▶  cmd_add()  ──▶  ~/Papers
-   (background.js)      (stdio, JSON)        (src/browser_host.rs)
+extension ──native messaging──▶ grimoire-host.sh ──▶ grimoire browser host ──▶ cmd_add() ──▶ library
+(background.js)  (stdio, JSON)   (pins the library)    (src/browser_host.rs)
 ```
 
-The extension reduces the current tab's URL to the best identifier Grimoire
-understands (bare arXiv ID, DOI, PMID/PMCID, or the raw URL) and sends
-`{ "action": "add", "input": "..." }`. The host runs the same import path as
-`grimoire add`.
+The extension reduces the tab's URL to the best identifier Grimoire understands
+(bare arXiv ID, DOI, PMID/PMCID, or the raw URL) and sends
+`{ "action": "add", "input": "..." }`. The host runs the same import as
+`grimoire add`. The browser starts the host for each request; nothing runs in
+the background.
 
 ## Setup
 
-### 1. Build the extension bundles
-
 ```sh
-just build-extension        # or: ./scripts/build-extension
+grimoire browser install
 ```
 
-This writes `dist/chrome/` and `dist/firefox/` from the shared source in
-`extension/`.
+This writes the extension, which is built into the `grimoire` binary, to
+`~/.local/share/grimoire/browser-extension/` (`$XDG_DATA_HOME` is honored),
+along with a small `grimoire-host.sh` that starts grimoire on the current
+library. It then registers that script with every installed browser. It prints
+which folder to load:
 
-### 2. Load the extension and note its ID
+- **Chrome, Edge, Brave, Vivaldi, Arc:** open `chrome://extensions`, turn on
+  *Developer mode*, click *Load unpacked*, and choose `…/browser-extension/chrome`.
+  You only do this once.
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, click *Load
+  Temporary Add-on*, and choose `…/browser-extension/firefox/manifest.json`.
+  Firefox forgets unsigned add-ons when it quits, so repeat this after each
+  restart (or use Firefox Developer Edition / Nightly with
+  `xpinstall.signatures.required` set to `false`).
 
-- **Chrome / Edge / Brave / Vivaldi:** open `chrome://extensions`, enable
-  *Developer mode*, click *Load unpacked*, and select `dist/chrome/`. Copy the
-  **extension ID** shown on the card.
-- **Firefox:** open `about:debugging` → *This Firefox* → *Load Temporary
-  Add-on* and pick `dist/firefox/manifest.json`. The ID is the fixed
-  `grimoire@jrf.github` from the manifest.
-
-### 3. Install the native-messaging host manifest
-
-The browser only launches `grimoire browser-host` if a manifest names it and
-allow-lists your extension ID:
+Both extensions have fixed IDs, so the browser lets exactly this extension
+start grimoire. Chrome's ID (`afhooklkhhcfchdokdenfhhelffoejca`) comes from the
+public `key` in `manifest.chrome.json`; Firefox's is `grimoire@jrf.github`.
 
 ```sh
-# Chrome/Edge/Brave: use the ID you copied above
-grimoire install-browser-host --extension-id <chrome-extension-id>
-
-# Firefox uses the fixed gecko id
-grimoire install-browser-host --extension-id grimoire@jrf.github
+grimoire browser status      # which browsers are connected, to which library
+grimoire browser uninstall   # remove the registrations (the files are kept)
 ```
 
-You can pass `--extension-id` multiple times to allow-list several browsers at
-once. The command writes `com.grimoire.host.json` into every installed browser's
-native-messaging directory and points it at the current `grimoire` executable
-(override with `--binary /path/to/grimoire`). Re-run it whenever the binary
-moves or a Chrome extension ID changes.
+The extension uses the library that was active when you ran `install`
+(`GRIM_LIBRARY`, or `library` in `~/.config/grimoire/config.toml`). To switch
+libraries, or after upgrading or moving grimoire, run `grimoire browser install`
+again and click reload on the extension.
 
-### 4. Use it
+## Use it
 
-- Click the toolbar icon → **Add this page**, or
+- Click the toolbar icon, then **Add this page**, or
 - press **⌘⇧G** / **Ctrl+Shift+G**, or
-- right-click the page or a link → **Add … to Grimoire**.
+- right-click the page or a link, then **Add … to Grimoire**.
 
 A notification reports the new library key (or "already in your library").
 
+## Developing
+
+Edit the files here, then run `cargo build && grimoire browser install` (or
+`cargo run -- browser install`) to write them out, and reload the extension.
+`manifest.chrome.json` and `manifest.firefox.json` share every file and differ
+only in browser-specific keys; a test checks they stay in step.
+
 ## Safari
 
-Safari extensions must be wrapped in an app bundle. On macOS with Xcode:
+Safari extensions must be wrapped in an app. On macOS with Xcode:
 
 ```sh
-just build-extension
-xcrun safari-web-extension-converter dist/chrome --project-location dist/safari
+grimoire browser install
+xcrun safari-web-extension-converter ~/.local/share/grimoire/browser-extension/chrome \
+  --project-location ~/safari-grimoire
 ```
 
-Open the generated Xcode project, run it once to register the app, then enable
-the extension in **Safari → Settings → Extensions**. Safari reaches the host
-through the same `com.grimoire.host` manifest, so step 3 applies as well; the
-app the converter builds also allows you to sign and distribute it.
+This has not been tried yet. Safari does not use the native-messaging host
+registration above; its extension reaches native code through the containing
+app, which would need its own bridge to grimoire.
 
 ## Troubleshooting
 
-- **"Could not reach Grimoire."** — the native host manifest is missing or the
-  extension ID isn't allow-listed. Re-run `grimoire install-browser-host
-  --extension-id <id>` and reload the extension. Confirm `grimoire` is on your
-  `PATH` (the manifest stores an absolute path, so `--binary` may help).
-- **Wrong library.** — the host imports into the same library as the CLI. Set
-  `GRIM_LIBRARY` or the `library` key in `~/.config/grimoire/config.toml`.
-- **Nothing imported (status "skipped").** — a matching DOI/title already
-  exists; use the popup's *Import even if it already exists* checkbox to force.
+- **"Could not reach Grimoire."** Run `grimoire browser status`. If the browser
+  is *not connected* or *broken*, run `grimoire browser install` and reload the
+  extension. A Chrome extension loaded from somewhere other than the folder
+  `install` printed still works, as long as its manifest keeps the `key`.
+- **Wrong library.** Re-run `grimoire browser install` with the library you want
+  active (for example `GRIM_LIBRARY=~/Work grimoire browser install`).
+- **Nothing imported (status "skipped").** A matching DOI or title already
+  exists. Tick *Import even if it already exists* in the popup to add it anyway.
 
 [native messaging]: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging

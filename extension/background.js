@@ -2,7 +2,7 @@
 //
 // Turns "the tab I'm looking at" into an input Grimoire's importer understands
 // (arXiv ID, DOI, PubMed ID, or a direct PDF URL) and hands it to the local
-// `grimoire browser-host` process over native messaging. Nothing is uploaded to
+// `grimoire browser host` process over native messaging. Nothing is uploaded to
 // any server; the request goes straight to the binary on your machine.
 
 // Firefox/Safari expose promise-based `browser.*`; Chrome/Edge/Brave expose
@@ -63,9 +63,9 @@ async function sendToGrimoire(input, force = false) {
     return {
       ok: false,
       message:
-        "Could not reach Grimoire. Install the native host with " +
-        "`grimoire install-browser-host --extension-id <id>` and confirm the " +
-        "binary is on your PATH. (" + (error && error.message ? error.message : error) + ")",
+        "Could not reach Grimoire. Run `grimoire browser install`, then " +
+        "reload this extension; `grimoire browser status` shows what is " +
+        "connected. (" + (error && error.message ? error.message : error) + ")",
     };
   }
   if (!response || response.ok !== true) {
