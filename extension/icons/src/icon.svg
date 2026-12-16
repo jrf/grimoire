@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Grimoire: a spellbook with a glowing sigil. Used for the 48 and 128 px
+       icons; icon-small.svg is a simplified cut for 16 and 32 px. Render with
+       `just icons`. -->
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b6cff"/>
+      <stop offset="0.55" stop-color="#5b3fe0"/>
+      <stop offset="1" stop-color="#36209a"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2a1878"/>
+      <stop offset="1" stop-color="#3f27a8"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3c4"/>
+      <stop offset="0.5" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#f29e38"/>
+    </linearGradient>
+    <linearGradient id="pages" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e8dcc0"/>
+      <stop offset="1" stop-color="#fbf4e2"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe9a8" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#ffc857" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffc857" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+  </defs>
+
+  <!-- drop shadow -->
+  <rect x="24" y="20" width="80" height="92" rx="9" fill="#0b0820" opacity="0.35" filter="url(#shadow)"/>
+
+  <!-- page block peeking out on the right and bottom -->
+  <rect x="30" y="18" width="74" height="92" rx="7" fill="url(#pages)"/>
+  <g stroke="#cbb98f" stroke-width="1" opacity="0.8">
+    <line x1="98" y1="26" x2="98" y2="102"/>
+    <line x1="101" y1="28" x2="101" y2="100"/>
+    <line x1="36" y1="106" x2="96" y2="106"/>
+  </g>
+
+  <!-- cover -->
+  <rect x="20" y="12" width="78" height="92" rx="8" fill="url(#cover)"/>
+  <!-- spine -->
+  <path d="M28 12h10v92H28a8 8 0 0 1-8-8V20a8 8 0 0 1 8-8z" fill="url(#spine)"/>
+  <g fill="url(#gold)">
+    <rect x="20" y="24" width="18" height="3" rx="1"/>
+    <rect x="20" y="89" width="18" height="3" rx="1"/>
+  </g>
+  <!-- cover frame -->
+  <rect x="45" y="21" width="45" height="74" rx="4" fill="none" stroke="url(#gold)" stroke-width="2" opacity="0.7"/>
+  <!-- gilded corners -->
+  <g fill="url(#gold)">
+    <path d="M98 12v14l-14-14z"/>
+    <path d="M98 104V90l-14 14z"/>
+  </g>
+  <!-- soft highlight along the top of the cover -->
+  <rect x="38" y="14" width="58" height="3" rx="1.5" fill="#ffffff" opacity="0.18"/>
+
+  <!-- sigil -->
+  <circle cx="67.5" cy="58" r="24" fill="url(#halo)"/>
+  <circle cx="67.5" cy="58" r="15" fill="none" stroke="url(#gold)" stroke-width="1.5" opacity="0.8"/>
+  <path d="M67.5 36 Q67.5 58 89.5 58 Q67.5 58 67.5 80 Q67.5 58 45.5 58 Q67.5 58 67.5 36Z" fill="url(#gold)"/>
+  <circle cx="67.5" cy="58" r="3" fill="#fffbe8"/>
+
+  <!-- stray sparks -->
+  <path d="M110 8 Q110 18 120 18 Q110 18 110 28 Q110 18 100 18 Q110 18 110 8Z" fill="url(#gold)"/>
+  <path d="M116 36 Q116 41 121 41 Q116 41 116 46 Q116 41 111 41 Q116 41 116 36Z" fill="url(#gold)" opacity="0.9"/>
+</svg>
