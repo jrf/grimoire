@@ -5,6 +5,8 @@
   "description": "Send the current paper (arXiv, DOI, PubMed, or PDF URL) to your local Grimoire library.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0i64JFhcrgti6aZarYP+yGinUfecSJ0LG/Oo2IWghV7emlRGIgMJv4qhsWXvMIzeGLNDbNuxiblP1HnWgdByaDSDXcc4LnSq1hlO4ztKXZPxo71fP2CWEDmdBkzhM6JNUiaREv8QQsu5wjGiJRpkh8s+pBKcJaMG7rRSNTfVhPvQTZk6OOe/PFFnGA+3YyKzIrLR6H+No+OoAViN82R/aMBBnLZtbCae6P5CexSRNqxTKTxfLfr0z9nJ7GDM0dKhO0A1KaUyISwM+49C1dJIiXoOJfXtK0ETUUd5qQ1uvOYBTk1wgmuq6XhMnaudpR/8tC7sr48Fw43BQOoLnFqGYwIDAQAB",
   "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
@@ -15,6 +17,8 @@
     "default_title": "Add to Grimoire",
     "default_popup": "popup.html",
     "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
       "48": "icons/icon-48.png",
       "128": "icons/icon-128.png"
     }

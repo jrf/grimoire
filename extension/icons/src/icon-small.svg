@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Toolbar cut of icon.svg (16 and 32 px): same book and sigil, with the
+       fine detail dropped and shapes snapped to the pixel grid. -->
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b6cff"/>
+      <stop offset="1" stop-color="#4a2fc4"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe9a0"/>
+      <stop offset="1" stop-color="#f5a83c"/>
+    </linearGradient>
+  </defs>
+  <!-- pages -->
+  <rect x="6" y="4" width="22" height="26" rx="2" fill="#f6eedb"/>
+  <!-- cover -->
+  <rect x="3" y="2" width="22" height="26" rx="2" fill="url(#cover)"/>
+  <!-- spine -->
+  <path d="M5 2h3v26H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#2a1878"/>
+  <!-- sigil -->
+  <path d="M16.5 7 Q16.5 15 24 15 Q16.5 15 16.5 23 Q16.5 15 9 15 Q16.5 15 16.5 7Z" fill="url(#gold)"/>
+  <!-- spark -->
+  <path d="M28 1 Q28 4 31 4 Q28 4 28 7 Q28 4 25 4 Q28 4 28 1Z" fill="url(#gold)"/>
+</svg>

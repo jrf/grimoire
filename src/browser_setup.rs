@@ -39,6 +39,14 @@ const SHARED_FILES: &[(&str, &[u8])] = &[
     ("popup.html", include_bytes!("../extension/popup.html")),
     ("popup.js", include_bytes!("../extension/popup.js")),
     (
+        "icons/icon-16.png",
+        include_bytes!("../extension/icons/icon-16.png"),
+    ),
+    (
+        "icons/icon-32.png",
+        include_bytes!("../extension/icons/icon-32.png"),
+    ),
+    (
         "icons/icon-48.png",
         include_bytes!("../extension/icons/icon-48.png"),
     ),
@@ -554,6 +562,13 @@ mod tests {
                     .values()
                     .map(|v| v.as_str().unwrap()),
             );
+            referenced.extend(
+                m["action"]["default_icon"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .map(|v| v.as_str().unwrap()),
+            );
             if let Some(worker) = m["background"]["service_worker"].as_str() {
                 referenced.push(worker);
             }
@@ -563,6 +578,24 @@ mod tests {
             for file in referenced {
                 assert!(bundled.contains(&file), "{file} is not bundled");
             }
+        }
+    }
+
+    #[test]
+    fn icons_are_the_size_the_manifests_claim() {
+        let m = manifest(CHROME_MANIFEST);
+        for (size, path) in m["icons"].as_object().unwrap() {
+            let (_, png) = SHARED_FILES
+                .iter()
+                .find(|(name, _)| *name == path.as_str().unwrap())
+                .unwrap();
+            // PNG signature, then the IHDR chunk: width and height are
+            // big-endian u32s at bytes 16..20 and 20..24.
+            assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+            let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+            let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+            let size: u32 = size.parse().unwrap();
+            assert_eq!((width, height), (size, size), "{path}");
         }
     }
 
