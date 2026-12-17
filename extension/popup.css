@@ -142,3 +142,139 @@ button { font: inherit; }
   padding: 1px 4px;
   border-radius: 3px;
 }
+
+/* --- Popup: link to search, Open PDF --- */
+
+#open-search {
+  color: var(--dim);
+  font-weight: normal;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+#open-search:hover { color: var(--accent); }
+
+button.quiet {
+  border: none;
+  background: none;
+  padding: 5px 0;
+  font-size: 12px;
+}
+
+button.quiet:hover { color: var(--accent); }
+
+/* --- Search page --- */
+
+body.search { width: 480px; padding-bottom: 8px; }
+
+body.search header { margin-bottom: 8px; }
+
+body.search header span:nth-child(2) { flex: 1; }
+
+#count { color: var(--dim); font-weight: normal; font-size: 12px; }
+
+#query {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+#results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+#results li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#results li.selected { background: var(--bg-raised); }
+
+.hit-body { flex: 1; min-width: 0; }
+
+.hit-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#results li.selected .hit-title { color: var(--accent); }
+
+.hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 1px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.hit-by { color: var(--author); }
+
+.hit-tag {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--warn);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hit-tag::before { content: "#"; opacity: 0.6; }
+
+.hit-tag:hover { text-decoration: underline; }
+
+.hit-actions { display: flex; gap: 4px; flex: none; visibility: hidden; }
+
+#results li.selected .hit-actions { visibility: visible; }
+
+.hit-actions button {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: var(--dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.hit-actions button:hover { color: var(--accent); border-color: var(--accent); }
+
+#empty { color: var(--dim); margin: 14px 2px 6px; }
+
+.keys {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+kbd {
+  font: inherit;
+  padding: 0 4px;
+  margin-right: 2px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+/* Opened in a tab (from the address bar): centre it on the page. */
+body.search.in-tab { width: auto; max-width: 640px; margin: 40px auto; }
+
+body.search.in-tab #results { max-height: none; }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Grimoire",
   "version": "0.1.0",
-  "description": "Send the current paper (arXiv, DOI, PubMed, or PDF URL) to your local Grimoire library.",
+  "description": "Send the current paper (arXiv, DOI, PubMed, or PDF URL) to your local Grimoire library, and search it from the address bar.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -28,7 +28,8 @@
       "128": "icons/icon-128.png"
     }
   },
-  "permissions": ["activeTab", "nativeMessaging", "contextMenus", "notifications"],
+  "permissions": ["activeTab", "tabs", "nativeMessaging", "contextMenus", "notifications"],
+  "omnibox": { "keyword": "g" },
   "commands": {
     "add-current-tab": {
       "suggested_key": { "default": "Ctrl+Shift+G", "mac": "Command+Shift+G" },

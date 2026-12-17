@@ -2,8 +2,10 @@
 //
 // Turns "the tab I'm looking at" into an input Grimoire's importer understands
 // (arXiv ID, DOI, PubMed ID, or a direct PDF URL) and hands it to the local
-// `grimoire browser host` process over native messaging. Nothing is uploaded to
-// any server; the request goes straight to the binary on your machine.
+// `grimoire browser host` process over native messaging. It also marks the
+// toolbar icon with ✓ on papers already in the library and answers address-bar
+// searches (`g`, then a space). Nothing is uploaded to any server; every
+// request goes straight to the binary on your machine.
 
 // Firefox/Safari expose promise-based `browser.*`; Chrome/Edge/Brave expose
 // `chrome.*`. One alias keeps the logic identical across engines.
@@ -61,25 +63,38 @@ function describeInput(input) {
   return "URL";
 }
 
-// Send one request to the native host and normalize the reply into
-// { ok, message } for the caller (popup/notification).
-async function sendToGrimoire(input, force = false) {
-  const request = { action: "add", input, force };
+const NOT_CONNECTED =
+  "Could not reach Grimoire. Run `grimoire browser install`, then reload " +
+  "this extension; `grimoire browser status` shows what is connected.";
+
+// Send one request to the native host. Resolves to its reply, or throws an
+// Error whose message says what to do.
+async function ask(request) {
   let response;
   try {
     response = await api.runtime.sendNativeMessage(HOST, request);
   } catch (error) {
-    return {
-      ok: false,
-      message:
-        "Could not reach Grimoire. Run `grimoire browser install`, then " +
-        "reload this extension; `grimoire browser status` shows what is " +
-        "connected. (" + (error && error.message ? error.message : error) + ")",
-    };
+    throw new Error(NOT_CONNECTED + " (" + messageOf(error) + ")");
   }
-  if (!response || response.ok !== true) {
-    const detail = response && response.error ? response.error : "unknown error";
-    return { ok: false, message: "Grimoire error: " + detail };
+  if (!response) throw new Error("Grimoire sent no reply.");
+  if (response.ok !== true) {
+    throw new Error("Grimoire error: " + (response.error || "unknown error"));
+  }
+  return response;
+}
+
+function messageOf(error) {
+  return error && error.message ? error.message : String(error);
+}
+
+// Add one input, normalizing the reply into { ok, status, keys, message } for
+// the popup and notifications.
+async function sendToGrimoire(input, force = false) {
+  let response;
+  try {
+    response = await ask({ action: "add", input, force });
+  } catch (error) {
+    return { ok: false, message: error.message };
   }
   const keys = Array.isArray(response.keys) ? response.keys : [];
   if (response.status === "skipped") {
@@ -120,6 +135,179 @@ async function addActiveTab() {
   }
   const result = await sendToGrimoire(resolveInput(tab.url));
   notify(result.ok ? "Grimoire" : "Grimoire — failed", result.message);
+  if (result.ok) refreshBadge(tab.id, tab.url);
+}
+
+// --- ✓ on the toolbar icon for papers already in the library ---
+
+const SAVED_COLOUR = "#c3e88d";
+const SAVED_TEXT_COLOUR = "#222436";
+
+// Only arXiv IDs and DOIs can be looked up without fetching anything, so
+// other pages never start the host.
+function lookupInput(url) {
+  if (!/^https?:/i.test(url || "")) return null;
+  const input = resolveInput(url);
+  const kind = describeInput(input);
+  return kind === "arXiv" || kind === "DOI" ? input : null;
+}
+
+async function refreshBadge(tabId, url) {
+  const input = lookupInput(url);
+  if (!input) {
+    await setBadge(tabId, "", "Add to Grimoire");
+    return;
+  }
+  let reply;
+  try {
+    reply = await ask({ action: "lookup", input });
+  } catch {
+    // Not set up yet: leave the icon plain. The popup explains the problem.
+    await setBadge(tabId, "", "Add to Grimoire");
+    return;
+  }
+  // The tab may have moved on while grimoire answered; don't mark the new
+  // page with the old page's state.
+  const tab = await api.tabs.get(tabId).catch(() => null);
+  if (!tab || tab.url !== url) return;
+  if (reply.found) {
+    await setBadge(tabId, "✓", "In Grimoire: " + reply.found.title, true);
+  } else {
+    await setBadge(tabId, "", "Add to Grimoire");
+  }
+}
+
+async function setBadge(tabId, text, title, saved = false) {
+  try {
+    await api.action.setBadgeText({ tabId, text });
+    if (saved) {
+      await api.action.setBadgeBackgroundColor({ tabId, color: SAVED_COLOUR });
+      if (api.action.setBadgeTextColor) {
+        await api.action.setBadgeTextColor({ tabId, color: SAVED_TEXT_COLOUR });
+      }
+    }
+    await api.action.setTitle({ tabId, title });
+  } catch {
+    // The tab closed in the meantime.
+  }
+}
+
+async function refreshVisibleTabs() {
+  const tabs = await api.tabs.query({ active: true });
+  await Promise.all(tabs.map((tab) => refreshBadge(tab.id, tab.url)));
+}
+
+api.runtime.onStartup.addListener(refreshVisibleTabs);
+
+api.tabs.onActivated.addListener(async ({ tabId }) => {
+  const tab = await api.tabs.get(tabId).catch(() => null);
+  if (tab) refreshBadge(tab.id, tab.url);
+});
+
+api.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url || change.status === "complete") refreshBadge(tabId, tab.url);
+});
+
+// --- Address bar: `g`, a space, then words or #tags ---
+
+const OMNIBOX_ROWS = 6;
+
+// Chrome reads suggestion descriptions as XML with <match> and <dim>;
+// Firefox shows them as plain text, tags and all.
+const MARKUP = !String(globalThis.location && location.protocol).startsWith("moz-");
+
+function escapeXml(text) {
+  if (!MARKUP) return String(text);
+  return String(text).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c],
+  );
+}
+
+function byline(hit) {
+  const authors = hit.authors || [];
+  const first = authors.length ? surname(authors[0]) : "";
+  const who = authors.length > 1 ? first + " et al." : first;
+  return [who, hit.year].filter(Boolean).join(" ");
+}
+
+function surname(name) {
+  return name.includes(",") ? name.split(",")[0].trim() : name.trim().split(/\s+/).pop();
+}
+
+function describeHit(hit) {
+  const title = escapeXml(hit.title || hit.key);
+  const extra = [byline(hit), ...(hit.tags || []).map((t) => "#" + t)].filter(Boolean).join("  ");
+  if (!extra) return title;
+  return MARKUP ? title + "  <dim>" + escapeXml(extra) + "</dim>" : title + "  —  " + extra;
+}
+
+// What a picked row stands for: its web page, else its PDF.
+function hitTarget(hit) {
+  return hit.url || "grimoire-pdf:" + hit.key;
+}
+
+let omniboxSequence = 0;
+let omniboxTop = null; // best match for what is typed right now
+
+if (api.omnibox) {
+  api.omnibox.setDefaultSuggestion({ description: "Search Grimoire" });
+
+  api.omnibox.onInputStarted.addListener(() => {
+    omniboxTop = null;
+  });
+
+  api.omnibox.onInputChanged.addListener(async (text, suggest) => {
+    const sequence = ++omniboxSequence;
+    let reply;
+    try {
+      reply = await ask({ action: "search", query: text, limit: OMNIBOX_ROWS });
+    } catch (error) {
+      if (sequence !== omniboxSequence) return;
+      omniboxTop = null;
+      api.omnibox.setDefaultSuggestion({ description: escapeXml(error.message) });
+      suggest([]);
+      return;
+    }
+    if (sequence !== omniboxSequence) return; // a newer keystroke won
+    const [top, ...rest] = reply.results;
+    omniboxTop = top || null;
+    let description = "Search Grimoire";
+    if (top) description = describeHit(top);
+    else if (text.trim()) {
+      const words = escapeXml(text.trim());
+      description = "No papers match " + (MARKUP ? "<match>" + words + "</match>" : "“" + words + "”");
+    }
+    api.omnibox.setDefaultSuggestion({ description });
+    suggest(rest.map((hit) => ({ content: hitTarget(hit), description: describeHit(hit) })));
+  });
+
+  api.omnibox.onInputEntered.addListener(async (text, disposition) => {
+    let target = text;
+    if (!/^(https?:|grimoire-pdf:)/.test(text)) {
+      // The first row arrives as the typed words, meaning "the best match".
+      target = omniboxTop ? hitTarget(omniboxTop) : null;
+    }
+    if (!target) {
+      target = api.runtime.getURL("search.html?tab&q=" + encodeURIComponent(text));
+    }
+    if (target.startsWith("grimoire-pdf:")) {
+      try {
+        await ask({ action: "open_pdf", key: target.slice("grimoire-pdf:".length) });
+      } catch (error) {
+        notify("Grimoire — failed", error.message);
+      }
+      return;
+    }
+    if (disposition === "currentTab") {
+      const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+      if (tab) {
+        await api.tabs.update(tab.id, { url: target });
+        return;
+      }
+    }
+    await api.tabs.create({ url: target, active: disposition !== "newBackgroundTab" });
+  });
 }
 
 // Toolbar keyboard shortcut.
@@ -129,6 +317,7 @@ api.commands.onCommand.addListener((command) => {
 
 // Right-click → "Add to Grimoire" on the page or a link.
 api.runtime.onInstalled.addListener(() => {
+  refreshVisibleTabs();
   api.contextMenus.create({
     id: "grimoire-add-page",
     title: "Add page to Grimoire",
@@ -147,7 +336,11 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!target) return;
   const result = await sendToGrimoire(resolveInput(target));
   notify(result.ok ? "Grimoire" : "Grimoire — failed", result.message);
+  if (result.ok && tab) refreshBadge(tab.id, tab.url);
 });
+
+// Requests the popup and search page may pass through to the host.
+const PAGE_ACTIONS = new Set(["lookup", "search", "open_pdf"]);
 
 // Messages from the popup.
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -158,9 +351,20 @@ api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message && message.type === "add") {
     sendToGrimoire(resolveInput(message.url), message.force === true).then(
-      sendResponse
+      (result) => {
+        if (result.ok && message.tabId !== undefined) {
+          refreshBadge(message.tabId, message.url);
+        }
+        sendResponse(result);
+      },
     );
     return true; // keep the channel open for the async reply
+  }
+  if (message && message.type === "host" && PAGE_ACTIONS.has(message.request.action)) {
+    // Errors travel as { error } because a rejected promise loses its text
+    // on the way back to the page.
+    ask(message.request).then(sendResponse, (error) => sendResponse({ error: error.message }));
+    return true;
   }
   return false;
 });
