@@ -159,6 +159,40 @@ impl Index {
         Ok(())
     }
 
+    /// Update a reference's metadata columns, keeping its extracted full
+    /// text (re-extracting a PDF on every metadata edit would be slow).
+    /// Inserts the row without full text if the index lacks it.
+    pub fn update_metadata(&self, dir_name: &str, r: &crate::model::Reference) -> Result<()> {
+        let updated = self.conn.execute(
+            "UPDATE reference SET title=?2, authors=?3, year=?4, doi=?5, arxiv=?6, journal=?7,
+                tags=?8, abstract_text=?9, files=?10
+             WHERE dir_name=?1",
+            params![
+                dir_name,
+                r.title,
+                r.authors.join("; "),
+                r.year,
+                r.doi,
+                r.arxiv,
+                r.journal,
+                r.tags.join(", "),
+                r.r#abstract,
+                r.files.join(", "),
+            ],
+        )?;
+        if updated == 0 {
+            self.upsert_with_fulltext(dir_name, r, None)?;
+        }
+        Ok(())
+    }
+
+    /// Drop a reference from the index (it was moved to `.trash`).
+    pub fn remove(&self, dir_name: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM reference WHERE dir_name = ?1", [dir_name])?;
+        Ok(())
+    }
+
     pub fn search_with_limit(&self, query: &str, limit: Option<usize>) -> Result<Vec<SearchHit>> {
         anyhow::ensure!(!query.trim().is_empty(), "Search query cannot be empty");
         let fts_query = query

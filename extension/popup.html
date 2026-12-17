@@ -12,6 +12,7 @@
     <a id="open-search" href="search.html" title="Search your library (or type g and a space in the address bar)">Search</a>
   </header>
 
+  <!-- A page not in the library yet: what it imports as, then Add. -->
   <main id="details" hidden>
     <span class="label">Page</span>
     <div id="title" class="field"></div>
@@ -28,12 +29,35 @@
     </section>
 
     <footer>
-      <button id="open-pdf" type="button" class="quiet" hidden>Open PDF</button>
       <label class="quiet" title="Skip the duplicate check (same DOI or title)">
         <input id="force" type="checkbox"> import again
       </label>
       <span id="hint">↵ add · esc close</span>
-      <button id="add" type="button">Add</button>
+      <button id="add" type="button" class="primary">Add</button>
+    </footer>
+  </main>
+
+  <!-- A paper in the library: edit its title and tags. -->
+  <main id="editor" hidden>
+    <label for="edit-title">Title</label>
+    <textarea id="edit-title" rows="2" spellcheck="false"></textarea>
+
+    <label for="tag-input">Tags</label>
+    <div id="tag-box">
+      <span id="tags"></span>
+      <input id="tag-input" type="text" autocomplete="off" spellcheck="false"
+             placeholder="add tag…" list="tag-options">
+    </div>
+    <datalist id="tag-options"></datalist>
+    <div id="suggestions"></div>
+
+    <div id="edit-key" class="quiet-line"></div>
+
+    <footer>
+      <button id="remove" type="button" class="quiet danger">Move to trash</button>
+      <button id="open-pdf" type="button" class="quiet" hidden>Open PDF</button>
+      <span id="edit-hint"></span>
+      <button id="done" type="button" class="primary">Done</button>
     </footer>
   </main>
 

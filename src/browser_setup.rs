@@ -613,11 +613,13 @@ mod tests {
     }
 
     #[test]
-    fn pages_can_only_forward_read_and_open_requests() {
+    fn pages_cannot_send_add_through_the_passthrough() {
         // Pages may pass requests through the background script to the host;
         // `add` stays behind its own message so the URL is always resolved.
         let background = std::str::from_utf8(include_bytes!("../extension/background.js")).unwrap();
-        assert!(background.contains(r#"new Set(["lookup", "search", "open_pdf"])"#));
+        assert!(
+            background.contains(r#"new Set(["lookup", "search", "open_pdf", "update", "remove"])"#)
+        );
     }
 
     #[test]

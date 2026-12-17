@@ -38,6 +38,7 @@ grimoire path vaswani-2017-attention
 grimoire cite --format typst    # plain, latex, typst; omit the key to pick
 grimoire update KEY --add-tag foundational   # dry run; --apply writes
 grimoire enrich KEY             # enrich --all for the library; --apply writes
+grimoire remove KEY             # dry run; --apply moves it to .trash
 grimoire dedup                  # --keep KEY --apply moves the rest to .trash
 grimoire export -f hayagriva    # yaml, json, bibtex, hayagriva; -o file; --tag
 grimoire backfill               # --check, --pdfs-only, --abstracts-only
