@@ -245,14 +245,30 @@ button.quiet.danger.confirm { color: var(--bad); }
 
 /* --- Popup: link to search, Open PDF --- */
 
-#open-search {
-  color: var(--dim);
+/* Add/Edit | Search: which view the popup shows; click the other to switch. */
+.switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: var(--bg-raised);
   font-weight: normal;
   font-size: 12px;
+}
+
+.switch[hidden] { display: none; }
+
+.switch a,
+.switch span {
+  padding: 1px 8px;
+  border-radius: 3px;
+  color: var(--dim);
   text-decoration: none;
 }
 
-#open-search:hover { color: var(--accent); }
+.switch a:hover { color: var(--accent); }
+
+.switch .on { background: var(--border); color: var(--text); }
 
 button.quiet {
   border: none;
@@ -284,6 +300,16 @@ body.search header span:nth-child(2) { flex: 1; }
   font-size: 14px;
   outline: none;
 }
+
+#list-label {
+  margin: 10px 2px 0;
+  color: var(--dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+#list-label + #results { margin-top: 4px; }
 
 #results {
   list-style: none;

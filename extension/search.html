@@ -10,11 +10,16 @@
     <img src="icons/icon-32.png" alt="" width="16" height="16">
     <span>Search Grimoire</span>
     <span id="count"></span>
+    <nav id="switch" class="switch" hidden>
+      <a id="back" href="popup.html">Add</a>
+      <span class="on">Search</span>
+    </nav>
   </header>
 
   <input id="query" type="search" autocomplete="off" spellcheck="false"
          placeholder="title, author, DOI, or #tag…" aria-label="Search Grimoire"
          aria-controls="results">
+  <p id="list-label" hidden>Recently added</p>
   <ol id="results" role="listbox" aria-label="Papers"></ol>
   <p id="empty" hidden></p>
   <p id="problem" hidden></p>
