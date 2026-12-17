@@ -52,6 +52,15 @@ function resolveInput(rawUrl) {
   return rawUrl;
 }
 
+// What kind of identifier `resolveInput` produced, for the popup.
+function describeInput(input) {
+  if (/^[0-9]{4}\.[0-9]{4,5}$/.test(input)) return "arXiv";
+  if (/^10\.\d{4,9}\//.test(input)) return "DOI";
+  if (/^PMC\d+$/i.test(input)) return "PMCID";
+  if (/^\d+$/.test(input)) return "PMID";
+  return "URL";
+}
+
 // Send one request to the native host and normalize the reply into
 // { ok, message } for the caller (popup/notification).
 async function sendToGrimoire(input, force = false) {
@@ -72,12 +81,19 @@ async function sendToGrimoire(input, force = false) {
     const detail = response && response.error ? response.error : "unknown error";
     return { ok: false, message: "Grimoire error: " + detail };
   }
-  if (response.status === "skipped") {
-    return { ok: true, message: "Already in your library (skipped)." };
-  }
   const keys = Array.isArray(response.keys) ? response.keys : [];
+  if (response.status === "skipped") {
+    return {
+      ok: true,
+      status: "skipped",
+      keys,
+      message: "Already in your library (skipped).",
+    };
+  }
   return {
     ok: true,
+    status: "added",
+    keys,
     message: keys.length ? "Added: " + keys.join(", ") : "Added to Grimoire.",
   };
 }
@@ -135,6 +151,11 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // Messages from the popup.
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message && message.type === "resolve") {
+    const input = resolveInput(message.url);
+    sendResponse({ input, kind: describeInput(input) });
+    return false;
+  }
   if (message && message.type === "add") {
     sendToGrimoire(resolveInput(message.url), message.force === true).then(
       sendResponse

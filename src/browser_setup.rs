@@ -37,6 +37,7 @@ const SHARED_FILES: &[(&str, &[u8])] = &[
         include_bytes!("../extension/background.js"),
     ),
     ("popup.html", include_bytes!("../extension/popup.html")),
+    ("popup.css", include_bytes!("../extension/popup.css")),
     ("popup.js", include_bytes!("../extension/popup.js")),
     (
         "icons/icon-16.png",
@@ -579,6 +580,26 @@ mod tests {
                 assert!(bundled.contains(&file), "{file} is not bundled");
             }
         }
+    }
+
+    #[test]
+    fn every_file_the_popup_loads_is_bundled() {
+        let html = std::str::from_utf8(include_bytes!("../extension/popup.html")).unwrap();
+        let bundled: Vec<&str> = SHARED_FILES.iter().map(|(name, _)| *name).collect();
+        let mut found = 0;
+        for attribute in ["src=\"", "href=\""] {
+            for (start, _) in html.match_indices(attribute) {
+                let rest = &html[start + attribute.len()..];
+                let file = &rest[..rest.find('"').unwrap()];
+                assert!(
+                    bundled.contains(&file),
+                    "popup.html loads {file}, which is not bundled"
+                );
+                found += 1;
+            }
+        }
+        // The stylesheet, the script, and the header icon.
+        assert_eq!(found, 3);
     }
 
     #[test]
