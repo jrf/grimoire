@@ -45,8 +45,7 @@ use serde_json::Value;
 use crate::AddOptions;
 use crate::cli::{self, ReferenceRecord};
 use crate::config::{Config, default_opener};
-use crate::fetch;
-use crate::model::{Reference, ReferenceKind};
+use crate::model::ReferenceKind;
 
 /// The native-messaging host name. Extensions connect with
 /// `chrome.runtime.connectNative("com.grimoire.host")` (or the `browser.*`
@@ -316,78 +315,8 @@ fn add(library: &Path, input: &str, force: bool) -> Response {
     }
 }
 
-/// The identifiers a lookup can match on. arXiv versions are dropped, so
-/// `1706.03762v7` finds `1706.03762`; DOIs compare case-insensitively.
-#[derive(Debug, Default, PartialEq)]
-struct Identifiers {
-    arxiv: Option<String>,
-    doi: Option<String>,
-}
-
-impl Identifiers {
-    fn parse(input: &str) -> Self {
-        let input = input.trim();
-        if let Some(id) = fetch::detect_arxiv_id(input) {
-            return Identifiers {
-                arxiv: Some(unversioned(&id).to_string()),
-                doi: None,
-            };
-        }
-        // Publisher URLs put the DOI in the path; drop what follows it.
-        let doi = fetch::detect_doi(input).map(|doi| {
-            let doi = doi.split(['?', '#']).next().unwrap_or(&doi);
-            doi.trim_end_matches(['/', '.', ',', ';']).to_lowercase()
-        });
-        match doi {
-            // arXiv's own DOIs (10.48550/arXiv.1706.03762) name an arXiv ID.
-            Some(doi) if doi.starts_with("10.48550/arxiv.") => Identifiers {
-                arxiv: Some(unversioned(&doi["10.48550/arxiv.".len()..]).to_string()),
-                doi: Some(doi),
-            },
-            doi => Identifiers { arxiv: None, doi },
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.arxiv.is_none() && self.doi.is_none()
-    }
-
-    fn matches(&self, reference: &Reference) -> bool {
-        let doi = reference
-            .doi
-            .as_deref()
-            .map(|doi| doi.trim().to_lowercase());
-        if let (Some(want), Some(have)) = (&self.doi, &doi)
-            && want == have
-        {
-            return true;
-        }
-        let have_arxiv = reference
-            .arxiv
-            .as_deref()
-            .map(|id| unversioned(id.trim()).to_string())
-            .or_else(|| {
-                doi.as_deref()
-                    .and_then(|doi| doi.strip_prefix("10.48550/arxiv."))
-                    .map(|id| unversioned(id).to_string())
-            });
-        matches!((&self.arxiv, &have_arxiv), (Some(want), Some(have)) if want == have)
-    }
-}
-
-fn unversioned(arxiv_id: &str) -> &str {
-    match arxiv_id.rsplit_once('v') {
-        Some((id, version))
-            if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            id
-        }
-        _ => arxiv_id,
-    }
-}
-
 fn lookup(library: &Path, input: &str, key: Option<&str>, include_tags: bool) -> Result<Response> {
-    let identifiers = Identifiers::parse(input);
+    let identifiers = cli::Identifiers::parse(input);
     let needs_records = include_tags || (key.is_none() && !identifiers.is_empty());
     let records = if needs_records {
         cli::records(library)?.0
@@ -694,35 +623,6 @@ mod tests {
             "title = \"Revisiting feature prediction\"\nauthors = [\"Bardes Adrien\"]\nyear = 2024\ndoi = \"10.48550/arXiv.2404.08471\"\ntags = [\"transformers\", \"video\"]\nfiles = []\n",
         );
         library
-    }
-
-    #[test]
-    fn identifiers_come_from_ids_dois_and_urls() {
-        let arxiv = |id: &str| Identifiers {
-            arxiv: Some(id.to_string()),
-            doi: None,
-        };
-        assert_eq!(Identifiers::parse("1706.03762v3"), arxiv("1706.03762"));
-        assert_eq!(
-            Identifiers::parse("https://arxiv.org/abs/1706.03762"),
-            arxiv("1706.03762")
-        );
-        assert_eq!(
-            Identifiers::parse("https://www.nature.com/articles/10.1038/S41586-021-03819-2?x=1"),
-            Identifiers {
-                arxiv: None,
-                doi: Some("10.1038/s41586-021-03819-2".to_string()),
-            }
-        );
-        assert_eq!(
-            Identifiers::parse("10.48550/arXiv.2404.08471v2")
-                .arxiv
-                .as_deref(),
-            Some("2404.08471")
-        );
-        assert!(Identifiers::parse("https://example.org/paper").is_empty());
-        assert_eq!(unversioned("2601.05148v1"), "2601.05148");
-        assert_eq!(unversioned("hep-th/9901001"), "hep-th/9901001");
     }
 
     #[test]
