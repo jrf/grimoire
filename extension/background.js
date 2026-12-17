@@ -340,7 +340,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 // Requests the popup and search page may pass through to the host.
-const PAGE_ACTIONS = new Set(["lookup", "search", "open_pdf"]);
+const PAGE_ACTIONS = new Set(["lookup", "search", "open_pdf", "update", "remove"]);
 
 // Messages from the popup.
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -360,7 +360,24 @@ api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     );
     return true; // keep the channel open for the async reply
   }
-  if (message && message.type === "host" && PAGE_ACTIONS.has(message.request.action)) {
+  // Edits made just before the popup closed. The popup may be gone before
+  // grimoire answers (Firefox removes it at once), so this script sends them.
+  if (message && message.type === "save-edits" && message.request &&
+      message.request.action === "update") {
+    ask(message.request)
+      .catch((error) => notify("Grimoire — edits not saved", error.message))
+      .finally(() => {
+        if (message.tabId !== undefined) refreshBadge(message.tabId, message.url);
+      });
+    return false;
+  }
+  // The popup changed or removed a paper; update the icon at once.
+  if (message && message.type === "refresh-badge" && message.tabId !== undefined) {
+    refreshBadge(message.tabId, message.url);
+    return false;
+  }
+  if (message && message.type === "host" && message.request &&
+      PAGE_ACTIONS.has(message.request.action)) {
     // Errors travel as { error } because a rejected promise loses its text
     // on the way back to the page.
     ask(message.request).then(sendResponse, (error) => sendResponse({ error: error.message }));

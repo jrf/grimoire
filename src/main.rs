@@ -206,6 +206,15 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Move references to the library's .trash directory (restore by moving them back)
+    Remove {
+        /// Reference keys to remove
+        #[arg(required = true)]
+        keys: Vec<String>,
+        /// Move them; without this, only report what would be moved
+        #[arg(long)]
+        apply: bool,
+    },
     /// Find duplicate groups, or move explicitly rejected entries to .trash
     Dedup {
         /// Key to retain from a duplicate group (repeatable; requires --apply)
@@ -641,6 +650,41 @@ fn run(cli: Cli) -> Result<()> {
                 cli::print_json(result)
             } else {
                 print_mutations(std::slice::from_ref(&result), apply);
+                Ok(())
+            }
+        }
+        Some(Command::Remove { keys, apply }) => {
+            // Check every key first, so a typo moves nothing.
+            let records = keys
+                .iter()
+                .map(|key| cli::show(&library, key))
+                .collect::<Result<Vec<_>>>()?;
+            if !apply {
+                if cli.json {
+                    return cli::print_json(serde_json::json!({
+                        "applied": false,
+                        "keys": keys,
+                    }));
+                }
+                for record in &records {
+                    println!(
+                        "would move to .trash: {} ({})",
+                        record.key, record.reference.title
+                    );
+                }
+                println!("Dry run only; repeat with --apply to move them.");
+                return Ok(());
+            }
+            let trashed = keys
+                .iter()
+                .map(|key| cli::trash(&library, key))
+                .collect::<Result<Vec<_>>>()?;
+            if cli.json {
+                cli::print_json(serde_json::json!({ "applied": true, "removed": trashed }))
+            } else {
+                for item in &trashed {
+                    println!("moved {} to {}", item.key, item.trash_path.display());
+                }
                 Ok(())
             }
         }

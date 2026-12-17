@@ -2,7 +2,7 @@
 
 ## Now
 
-- [ ] Manage references: delete (CLI `rm` + TUI key), confirmation prompts on destructive actions, dedup *merge* (not just trash), `.trash` restore/empty #feature
+- [ ] Manage references: delete from the TUI, `.trash` restore/empty, dedup *merge* (not just trash). Done so far: `grimoire remove` (CLI, dry run unless `--apply`) and Move to trash in the browser popup #feature
 - [ ] Wire the FTS index into TUI search so filtering matches abstract, tags, journal, DOI, and PDF full text (currently indexed but unused) #improvement
 - [ ] PMC OA PDF download is broken: the `ftp://…/oa_package/…` mirror now 404s over http(s) and the per-article PDF endpoint sits behind a JS interstitial — `add <PMC…>` can no longer fetch the PDF. Needs a new source or a browser-grade fetch #bug
 

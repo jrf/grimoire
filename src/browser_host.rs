@@ -13,6 +13,8 @@
 //! { "action": "lookup", "input": "1706.03762" }
 //! { "action": "search", "query": "attention #transformers", "limit": 30 }
 //! { "action": "open_pdf", "key": "vaswani-2017-attention" }
+//! { "action": "update", "key": "…", "title": "…", "add_tags": ["x"], "remove_tags": ["y"] }
+//! { "action": "remove", "key": "vaswani-2017-attention" }
 //! { "action": "ping" }
 //! ```
 //! Response (to the extension):
@@ -21,11 +23,16 @@
 //! { "ok": true, "action": "lookup", "found": { "key": "…", "title": "…", … } }
 //! { "ok": true, "action": "search", "total": 2, "results": [{ "key": "…", … }] }
 //! { "ok": true, "action": "open_pdf", "key": "…" }
+//! { "ok": true, "action": "update", "found": { … }, "changed": ["tags"] }
+//! { "ok": true, "action": "remove", "key": "…", "trash_path": "…/.trash/…" }
 //! { "ok": false, "error": "…" }
 //! ```
 //!
 //! `lookup` and `search` only read `info.toml` files; nothing touches the
-//! network, so the extension can ask on every page load.
+//! network, so the extension can ask on every page load. `update` sends tag
+//! changes as additions and removals rather than a whole list, so an edit
+//! made elsewhere (the TUI, `grimoire update`) while the popup was open is
+//! kept. `remove` moves the reference to `.trash`, as `grimoire remove` does.
 
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -69,8 +76,16 @@ enum Request {
         force: bool,
     },
     /// Is this arXiv ID or DOI (or a URL containing one) already in the
-    /// library? Local only, so it is cheap enough to ask on every page.
-    Lookup { input: String },
+    /// library? Or, with `key`, that exact reference. Local only, so it is
+    /// cheap enough to ask on every page. `include_tags` adds every tag in
+    /// the library with its count, for suggestions.
+    Lookup {
+        #[serde(default)]
+        input: String,
+        key: Option<String>,
+        #[serde(default)]
+        include_tags: bool,
+    },
     /// Words (all must match) and `#tag`s over key, title, authors, tags,
     /// DOI, arXiv ID, publisher and ISBN. An empty query lists the most
     /// recently added references.
@@ -81,6 +96,24 @@ enum Request {
     },
     /// Open a reference's PDF with the system's default PDF app.
     OpenPdf { key: String },
+    /// Change a reference's title and tags.
+    Update {
+        key: String,
+        title: Option<String>,
+        #[serde(default)]
+        add_tags: Vec<String>,
+        #[serde(default)]
+        remove_tags: Vec<String>,
+    },
+    /// Move a reference to the library's `.trash`.
+    Remove { key: String },
+}
+
+/// A tag and how many references carry it.
+#[derive(Debug, Serialize)]
+struct TagCount {
+    name: String,
+    count: usize,
 }
 
 /// One library reference, as the extension shows it.
@@ -154,6 +187,22 @@ enum Response {
         input: String,
         /// The matching reference, or `null` when the library lacks it.
         found: Option<Hit>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tags: Option<Vec<TagCount>>,
+    },
+    Update {
+        ok: bool,
+        action: &'static str,
+        found: Hit,
+        /// The fields that changed (`title`, `tags`); empty if none did.
+        changed: Vec<String>,
+    },
+    Remove {
+        ok: bool,
+        action: &'static str,
+        key: String,
+        title: String,
+        trash_path: String,
     },
     Search {
         ok: bool,
@@ -227,11 +276,22 @@ fn handle(library: &Path, message: &[u8]) -> Response {
             version: env!("CARGO_PKG_VERSION"),
         },
         Request::Add { input, force } => add(library, &input, force),
-        Request::Lookup { input } => lookup(library, &input).unwrap_or_else(error_response),
+        Request::Lookup {
+            input,
+            key,
+            include_tags,
+        } => lookup(library, &input, key.as_deref(), include_tags).unwrap_or_else(error_response),
         Request::Search { query, limit } => {
             search(library, &query, limit).unwrap_or_else(error_response)
         }
         Request::OpenPdf { key } => open_pdf(library, &key).unwrap_or_else(error_response),
+        Request::Update {
+            key,
+            title,
+            add_tags,
+            remove_tags,
+        } => update(library, &key, title, add_tags, remove_tags).unwrap_or_else(error_response),
+        Request::Remove { key } => remove(library, &key).unwrap_or_else(error_response),
     }
 }
 
@@ -326,22 +386,86 @@ fn unversioned(arxiv_id: &str) -> &str {
     }
 }
 
-fn lookup(library: &Path, input: &str) -> Result<Response> {
+fn lookup(library: &Path, input: &str, key: Option<&str>, include_tags: bool) -> Result<Response> {
     let identifiers = Identifiers::parse(input);
-    let found = if identifiers.is_empty() {
-        None
+    let needs_records = include_tags || (key.is_none() && !identifiers.is_empty());
+    let records = if needs_records {
+        cli::records(library)?.0
     } else {
-        let (records, _warnings) = cli::records(library)?;
-        records
-            .iter()
-            .find(|record| identifiers.matches(&record.reference))
-            .map(Hit::from_record)
+        Vec::new()
     };
+    let found = match key {
+        Some(key) => Some(Hit::from_record(&cli::show(library, key)?)),
+        None => records
+            .iter()
+            .filter(|_| !identifiers.is_empty())
+            .find(|record| identifiers.matches(&record.reference))
+            .map(Hit::from_record),
+    };
+    let tags = include_tags.then(|| {
+        cli::tag_counts(&records)
+            .into_iter()
+            .map(|(name, count)| TagCount { name, count })
+            .collect()
+    });
     Ok(Response::Lookup {
         ok: true,
         action: "lookup",
         input: input.trim().to_string(),
         found,
+        tags,
+    })
+}
+
+fn update(
+    library: &Path,
+    key: &str,
+    title: Option<String>,
+    add_tags: Vec<String>,
+    remove_tags: Vec<String>,
+) -> Result<Response> {
+    let record = cli::show(library, key)?;
+    let mut updated = record.reference.clone();
+    if let Some(title) = title.map(|title| title.split_whitespace().collect::<Vec<_>>().join(" ")) {
+        anyhow::ensure!(!title.is_empty(), "The title cannot be empty");
+        updated.title = title;
+    }
+    let remove_tags = cli::clean_tags(remove_tags);
+    updated.tags.retain(|tag| {
+        !remove_tags
+            .iter()
+            .any(|removed| removed.eq_ignore_ascii_case(tag.trim()))
+    });
+    updated.tags = cli::clean_tags(updated.tags.into_iter().chain(add_tags));
+
+    let changed: Vec<String> = cli::changes(&record.reference, &updated)?
+        .into_iter()
+        .map(|change| change.field)
+        .collect();
+    if !changed.is_empty() {
+        crate::metadata::write_info(&record.directory, &updated)?;
+        crate::index::Index::open(library)?.update_metadata(key, &updated)?;
+    }
+    let record = ReferenceRecord {
+        reference: updated,
+        ..record
+    };
+    Ok(Response::Update {
+        ok: true,
+        action: "update",
+        found: Hit::from_record(&record),
+        changed,
+    })
+}
+
+fn remove(library: &Path, key: &str) -> Result<Response> {
+    let trashed = cli::trash(library, key)?;
+    Ok(Response::Remove {
+        ok: true,
+        action: "remove",
+        key: trashed.key,
+        title: trashed.title,
+        trash_path: trashed.trash_path.display().to_string(),
     })
 }
 
@@ -682,6 +806,124 @@ mod tests {
         );
         assert_eq!(value["total"], serde_json::json!(3));
         assert_eq!(value["results"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn lookup_by_key_with_tag_counts() {
+        let library = sample_library();
+        let value = reply(
+            library.path(),
+            r#"{"action":"lookup","key":"jumper-2021-highly","include_tags":true}"#,
+        );
+        assert_eq!(
+            value["found"]["title"],
+            serde_json::json!("Highly accurate protein structure prediction with AlphaFold")
+        );
+        assert_eq!(
+            value["tags"],
+            serde_json::json!([
+                { "name": "transformers", "count": 2 },
+                { "name": "proteins", "count": 1 },
+                { "name": "video", "count": 1 },
+            ])
+        );
+        // Without include_tags the reply carries no tag list.
+        let value = reply(
+            library.path(),
+            r#"{"action":"lookup","input":"1706.03762"}"#,
+        );
+        assert!(value.get("tags").is_none());
+        let value = reply(library.path(), r#"{"action":"lookup","key":"../x"}"#);
+        assert_eq!(value["ok"], serde_json::json!(false));
+    }
+
+    #[test]
+    fn update_changes_title_and_tags_and_keeps_other_edits() {
+        let library = sample_library();
+        // Someone adds a tag in the TUI while the popup is open.
+        let directory = library.path().join("vaswani-2017-attention");
+        let mut reference = crate::metadata::read_info(&directory).unwrap();
+        reference.tags.push("classic".to_string());
+        crate::metadata::write_info(&directory, &reference).unwrap();
+
+        let value = reply(
+            library.path(),
+            r#"{"action":"update","key":"vaswani-2017-attention","title":"  Attention   is all you need ","add_tags":["NLP"," method ","nlp"],"remove_tags":["TRANSFORMERS"]}"#,
+        );
+        assert_eq!(value["ok"], serde_json::json!(true), "{value}");
+        assert_eq!(value["changed"], serde_json::json!(["tags", "title"]));
+        assert_eq!(
+            value["found"]["title"],
+            serde_json::json!("Attention is all you need")
+        );
+        assert_eq!(
+            value["found"]["tags"],
+            serde_json::json!(["classic", "NLP", "method"])
+        );
+
+        let stored = crate::metadata::read_info(&directory).unwrap();
+        assert_eq!(stored.title, "Attention is all you need");
+        assert_eq!(stored.tags, ["classic", "NLP", "method"]);
+        assert_eq!(stored.arxiv.as_deref(), Some("1706.03762v7"));
+        let index = crate::index::Index::open(library.path()).unwrap();
+        let hits = index.search_with_limit("method", None).unwrap();
+        assert!(
+            hits.iter()
+                .any(|hit| hit.dir_name == "vaswani-2017-attention")
+        );
+
+        // Nothing to change: nothing is written.
+        let value = reply(
+            library.path(),
+            r#"{"action":"update","key":"vaswani-2017-attention","add_tags":["method"]}"#,
+        );
+        assert_eq!(value["changed"], serde_json::json!([]));
+
+        for bad in [
+            r#"{"action":"update","key":"vaswani-2017-attention","title":"   "}"#,
+            r#"{"action":"update","key":"../vaswani-2017-attention","add_tags":["x"]}"#,
+        ] {
+            assert_eq!(
+                reply(library.path(), bad)["ok"],
+                serde_json::json!(false),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn remove_moves_the_reference_to_trash() {
+        let library = sample_library();
+        let index = crate::index::Index::open(library.path()).unwrap();
+        index.reindex(library.path()).unwrap();
+        let value = reply(
+            library.path(),
+            r#"{"action":"remove","key":"jumper-2021-highly"}"#,
+        );
+        assert_eq!(value["ok"], serde_json::json!(true), "{value}");
+        assert!(!library.path().join("jumper-2021-highly").exists());
+        assert!(
+            library
+                .path()
+                .join(".trash/jumper-2021-highly/info.toml")
+                .is_file()
+        );
+        assert!(
+            index
+                .search_with_limit("alphafold", None)
+                .unwrap()
+                .is_empty()
+        );
+        let lookup = reply(
+            library.path(),
+            r#"{"action":"lookup","input":"10.1038/s41586-021-03819-2"}"#,
+        );
+        assert!(lookup["found"].is_null());
+        let again = reply(
+            library.path(),
+            r#"{"action":"remove","key":"jumper-2021-highly"}"#,
+        );
+        assert_eq!(again["ok"], serde_json::json!(false));
     }
 
     #[test]

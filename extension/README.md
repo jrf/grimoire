@@ -23,11 +23,18 @@ The extension reduces the tab's URL to the best identifier Grimoire understands
 `grimoire add`. The browser starts the host for each request; nothing runs in
 the background.
 
-The host also answers `lookup` (is this arXiv ID or DOI in the library?),
-`search` (words and `#tag`s over title, authors, tags, DOI, arXiv ID,
-publisher and ISBN), and `open_pdf`. `lookup` and `search` only read the
-library's `info.toml` files and never use the network. The extension only
-looks up arXiv and DOI pages, so other sites never start grimoire.
+The host also answers these actions:
+
+- `lookup`: is this arXiv ID or DOI in the library?
+- `search`: words and `#tag`s over title, authors, tags, DOI, arXiv ID,
+  publisher and ISBN.
+- `open_pdf`.
+- `update`: change the title, or add and remove tags.
+- `remove`: move the paper to `.trash`.
+
+`lookup` and `search` only read the library's `info.toml` files and never use
+the network. The extension only looks up arXiv and DOI pages, so other sites
+never start grimoire.
 
 ## Setup
 
@@ -75,12 +82,28 @@ again and click reload on the extension.
 
 A notification reports the new library key (or "already in your library").
 
-### Already have it?
+### Already have it? Edit it
 
 On an arXiv or DOI page that is already in your library, the toolbar icon shows
-a green **✓**. Hover over it to see the title. The popup then says *Already in
-Grimoire*, shows the library key, and offers **Open PDF**. Tick *import again* to
-add a second copy anyway.
+a green **✓**. Hover over it to see the title. Clicking it opens the paper for
+editing. The same view appears right after you add a paper, so you can tag it
+straight away.
+
+- **Title:** fix it in place.
+- **Tags:**
+  - Type a tag and press Enter or `,` to add it. Backspace in an empty box
+    removes the last tag, and **×** removes any tag.
+  - The buttons under the box are your most-used tags, narrowed by what you
+    type.
+  - If you type an existing tag in different capitals (`dino` for `DINO`), the
+    existing spelling is used.
+- **Saving:** edits are saved when the popup closes: **Done**, Enter, Esc, or
+  clicking away. Only your additions and removals are sent, so tags added in
+  the TUI while the popup was open are kept.
+- **Move to trash:** click twice to confirm. The paper moves to the library's
+  `.trash` folder, as `grimoire remove --apply` would; move it back to restore
+  it.
+- **Open PDF:** opens the paper in your default PDF app.
 
 ### Search your library
 

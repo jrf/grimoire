@@ -149,6 +149,70 @@ pub fn show(library: &Path, key: &str) -> Result<ReferenceRecord> {
     })
 }
 
+/// A reference moved to the library's `.trash` directory.
+#[derive(Debug, Serialize)]
+pub struct TrashedReference {
+    pub key: String,
+    pub title: String,
+    pub trash_path: PathBuf,
+}
+
+/// Move a reference to `<library>/.trash` (as `grimoire dedup` does) and drop
+/// it from the search index. Nothing is deleted: moving the directory back
+/// restores it.
+pub fn trash(library: &Path, key: &str) -> Result<TrashedReference> {
+    let directory = reference_dir(library, key)?;
+    let title = metadata::read_info(&directory)
+        .map(|reference| reference.title)
+        .unwrap_or_default();
+    let trash_dir = library.join(".trash");
+    std::fs::create_dir_all(&trash_dir)?;
+    let destination = crate::dedup::unique_trash_path(&trash_dir, key);
+    std::fs::rename(&directory, &destination)
+        .with_context(|| format!("Failed to move {key} to {}", destination.display()))?;
+    crate::index::Index::open(library)?.remove(key)?;
+    Ok(TrashedReference {
+        key: key.to_string(),
+        title,
+        trash_path: destination,
+    })
+}
+
+/// Trim tags, drop empty ones, and drop repeats (compared case-insensitively,
+/// as `update --add-tag` does), keeping the first spelling and the order.
+pub fn clean_tags(tags: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if !tag.is_empty() && !cleaned.iter().any(|kept| kept.eq_ignore_ascii_case(tag)) {
+            cleaned.push(tag.to_string());
+        }
+    }
+    cleaned
+}
+
+/// Every tag in the library with how many references carry it, most used
+/// first. Spellings differing only in case count as one tag.
+pub fn tag_counts(records: &[ReferenceRecord]) -> Vec<(String, usize)> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for record in records {
+        for tag in clean_tags(record.reference.tags.iter().cloned()) {
+            match counts
+                .iter_mut()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&tag))
+            {
+                Some((_, count)) => *count += 1,
+                None => counts.push((tag, 1)),
+            }
+        }
+    }
+    counts.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    counts
+}
+
 pub fn reference_dir(library: &Path, key: &str) -> Result<PathBuf> {
     anyhow::ensure!(
         !key.is_empty()
@@ -224,7 +288,7 @@ pub fn changes(before: &Reference, after: &Reference) -> Result<Vec<FieldChange>
 
 #[cfg(test)]
 mod tests {
-    use super::{changes, citation, list, print_json, reference_dir};
+    use super::{changes, citation, clean_tags, list, print_json, reference_dir, trash};
     use crate::model::{Reference, ReferenceKind};
 
     #[test]
@@ -266,6 +330,41 @@ mod tests {
             "@synthetic-2026-paper"
         );
         assert!(citation("synthetic-2026-paper", "unknown").is_err());
+    }
+
+    #[test]
+    fn trash_moves_the_directory_and_keeps_earlier_copies() {
+        let library = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            let paper = library.path().join("synthetic-2026-paper");
+            std::fs::create_dir(&paper).unwrap();
+            std::fs::write(
+                paper.join("info.toml"),
+                "title = \"Synthetic\"\nfiles = []\n",
+            )
+            .unwrap();
+            let trashed = trash(library.path(), "synthetic-2026-paper").unwrap();
+            assert_eq!(trashed.title, "Synthetic");
+            assert!(!paper.exists());
+            assert!(trashed.trash_path.join("info.toml").is_file());
+        }
+        // The second copy did not overwrite the first.
+        assert!(library.path().join(".trash/synthetic-2026-paper").is_dir());
+        assert!(
+            library
+                .path()
+                .join(".trash/synthetic-2026-paper-1")
+                .is_dir()
+        );
+        assert!(trash(library.path(), "synthetic-2026-paper").is_err());
+        assert!(trash(library.path(), "../outside").is_err());
+        assert!(trash(library.path(), ".trash").is_err());
+    }
+
+    #[test]
+    fn tags_are_trimmed_and_deduplicated_ignoring_case() {
+        let tags = ["  DINO ", "dino", "", "method", "Method", "video"].map(String::from);
+        assert_eq!(clean_tags(tags), ["DINO", "method", "video"]);
     }
 
     #[test]
