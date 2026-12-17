@@ -590,8 +590,8 @@ mod tests {
         let pages: [(&str, &[u8], usize); 2] = [
             // The stylesheet, the script, the header icon, and the Search link.
             ("popup.html", include_bytes!("../extension/popup.html"), 4),
-            // The stylesheet, the script, and the header icon.
-            ("search.html", include_bytes!("../extension/search.html"), 3),
+            // The stylesheet, the script, the header icon, and the Back link.
+            ("search.html", include_bytes!("../extension/search.html"), 4),
         ];
         for (page, bytes, expected) in pages {
             assert!(bundled.contains(&page), "{page} is not bundled");

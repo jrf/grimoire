@@ -20,6 +20,27 @@ const params = new URLSearchParams(location.search);
 const asPopup = !params.has("tab");
 if (!asPopup) document.body.classList.add("in-tab");
 
+// In the popup, the Add/Edit | Search switch returns to the current tab's
+// add (or edit) view. A tab opened from the address bar has no view to go
+// back to, so it has no switch.
+$("switch").hidden = !asPopup;
+const from = params.get("from") === "edit" ? "Edit" : "Add";
+$("back").textContent = from;
+$("back").title = `Back to ${from === "Edit" ? "editing" : "adding"} this page (alt+←)`;
+function back() {
+  location.href = "popup.html";
+}
+$("back").addEventListener("click", (event) => {
+  event.preventDefault();
+  back();
+});
+document.addEventListener("keydown", (event) => {
+  if (asPopup && event.altKey && event.key === "ArrowLeft") {
+    event.preventDefault();
+    back();
+  }
+});
+
 const initial = params.get("q") || "";
 $("query").value = initial;
 $("query").focus();
@@ -71,8 +92,11 @@ async function search(query) {
 
 function render(query, total) {
   const shown = state.results.length;
+  // An empty query lists the newest papers under a heading; a search shows
+  // how many matched.
+  $("list-label").hidden = Boolean(query.trim()) || shown === 0;
   $("count").textContent = !query.trim()
-    ? "recent"
+    ? ""
     : total > shown
       ? `${shown} of ${total}`
       : `${total}`;

@@ -110,7 +110,9 @@ straight away.
 - In the address bar, type **`g`**, a space, then words or `#tags`. The first
   row is the best match and Enter opens it; pick another row with the arrow
   keys. If nothing matches, Enter opens the search page.
-- Or click **Search** in the popup.
+- Or click **Search** in the popup's **Add | Search** switch (**Edit |
+  Search** on a paper you have). Click **Add** or **Edit**, or press Alt+←, to
+  go back.
 
 On the search page:
 
@@ -120,10 +122,11 @@ On the search page:
 | Enter | Open the paper's arXiv or DOI page |
 | ⌘/Ctrl+Enter | Open it in a new tab |
 | ⇧Enter | Open the PDF in your default PDF app |
+| Alt+← | Back to the popup (when opened from it) |
 
 Clicking a tag narrows the results to that tag.
 
-An empty search lists the most recently added papers. PDFs open with
+An empty search lists your 30 most recently added papers. PDFs open with
 `open`/`xdg-open` rather than the `reader` from your config. The browser starts
 grimoire without a terminal, so a terminal reader could not run there.
 

@@ -142,6 +142,7 @@ function showEditor(paper, allTags, status) {
   state.tags = [...paper.tags];
   state.allTags = allTags;
   setStatus(status, "ok");
+  $("mode").textContent = "Edit";
   $("details").hidden = true;
   $("editor").hidden = false;
   $("edit-title").value = paper.title;
@@ -289,10 +290,12 @@ $("remove").addEventListener("click", async () => {
   }
 });
 
-// Switch this popup to the search page, saving edits first.
+// Switch this popup to the search page, saving edits first. The search
+// page's switch names this view ("Add" or "Edit") to come back to.
 $("open-search").addEventListener("click", async (event) => {
   event.preventDefault();
-  if (await flush()) location.href = "search.html";
+  const from = $("mode").textContent === "Edit" ? "edit" : "add";
+  if (await flush()) location.href = `search.html?from=${from}`;
 });
 
 document.addEventListener("keydown", (event) => {
