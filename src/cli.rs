@@ -94,6 +94,24 @@ pub fn records(library: &Path) -> Result<(Vec<ReferenceRecord>, Vec<String>)> {
     Ok((records, warnings))
 }
 
+/// The lowercased text `list` (and the browser search) match a query against.
+pub fn searchable_text(record: &ReferenceRecord) -> String {
+    format!(
+        "{} {} {} {} {} {} {} {} {} {}",
+        record.key,
+        record.reference.title,
+        record.reference.authors.join(" "),
+        record.reference.tags.join(" "),
+        record.reference.doi.as_deref().unwrap_or_default(),
+        record.reference.arxiv.as_deref().unwrap_or_default(),
+        record.reference.publisher.as_deref().unwrap_or_default(),
+        record.reference.series.as_deref().unwrap_or_default(),
+        record.reference.edition.as_deref().unwrap_or_default(),
+        record.reference.isbn.join(" "),
+    )
+    .to_lowercase()
+}
+
 pub fn list(
     library: &Path,
     query: Option<&str>,
@@ -103,24 +121,8 @@ pub fn list(
     let query = query.map(str::trim).filter(|query| !query.is_empty());
     let (mut records, warnings) = records(library)?;
     records.retain(|record| {
-        let matches_query = query.is_none_or(|query| {
-            let query = query.to_lowercase();
-            let searchable = format!(
-                "{} {} {} {} {} {} {} {} {} {}",
-                record.key,
-                record.reference.title,
-                record.reference.authors.join(" "),
-                record.reference.tags.join(" "),
-                record.reference.doi.as_deref().unwrap_or_default(),
-                record.reference.arxiv.as_deref().unwrap_or_default(),
-                record.reference.publisher.as_deref().unwrap_or_default(),
-                record.reference.series.as_deref().unwrap_or_default(),
-                record.reference.edition.as_deref().unwrap_or_default(),
-                record.reference.isbn.join(" "),
-            )
-            .to_lowercase();
-            searchable.contains(&query)
-        });
+        let matches_query =
+            query.is_none_or(|query| searchable_text(record).contains(&query.to_lowercase()));
         let matches_tag = tags.is_empty()
             || record
                 .reference

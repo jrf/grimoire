@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Search Grimoire</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="search">
+  <header>
+    <img src="icons/icon-32.png" alt="" width="16" height="16">
+    <span>Search Grimoire</span>
+    <span id="count"></span>
+  </header>
+
+  <input id="query" type="search" autocomplete="off" spellcheck="false"
+         placeholder="title, author, DOI, or #tag…" aria-label="Search Grimoire"
+         aria-controls="results">
+  <ol id="results" role="listbox" aria-label="Papers"></ol>
+  <p id="empty" hidden></p>
+  <p id="problem" hidden></p>
+
+  <footer class="keys">
+    <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+    <span><kbd>enter</kbd> open page</span>
+    <span><kbd>⌘</kbd><kbd>enter</kbd> new tab</span>
+    <span><kbd>⇧</kbd><kbd>enter</kbd> open PDF</span>
+  </footer>
+  <script src="search.js"></script>
+</body>
+</html>

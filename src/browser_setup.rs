@@ -39,6 +39,8 @@ const SHARED_FILES: &[(&str, &[u8])] = &[
     ("popup.html", include_bytes!("../extension/popup.html")),
     ("popup.css", include_bytes!("../extension/popup.css")),
     ("popup.js", include_bytes!("../extension/popup.js")),
+    ("search.html", include_bytes!("../extension/search.html")),
+    ("search.js", include_bytes!("../extension/search.js")),
     (
         "icons/icon-16.png",
         include_bytes!("../extension/icons/icon-16.png"),
@@ -583,23 +585,46 @@ mod tests {
     }
 
     #[test]
-    fn every_file_the_popup_loads_is_bundled() {
-        let html = std::str::from_utf8(include_bytes!("../extension/popup.html")).unwrap();
+    fn every_file_the_pages_load_is_bundled() {
         let bundled: Vec<&str> = SHARED_FILES.iter().map(|(name, _)| *name).collect();
-        let mut found = 0;
-        for attribute in ["src=\"", "href=\""] {
-            for (start, _) in html.match_indices(attribute) {
-                let rest = &html[start + attribute.len()..];
-                let file = &rest[..rest.find('"').unwrap()];
-                assert!(
-                    bundled.contains(&file),
-                    "popup.html loads {file}, which is not bundled"
-                );
-                found += 1;
+        let pages: [(&str, &[u8], usize); 2] = [
+            // The stylesheet, the script, the header icon, and the Search link.
+            ("popup.html", include_bytes!("../extension/popup.html"), 4),
+            // The stylesheet, the script, and the header icon.
+            ("search.html", include_bytes!("../extension/search.html"), 3),
+        ];
+        for (page, bytes, expected) in pages {
+            assert!(bundled.contains(&page), "{page} is not bundled");
+            let html = std::str::from_utf8(bytes).unwrap();
+            let mut found = 0;
+            for attribute in ["src=\"", "href=\""] {
+                for (start, _) in html.match_indices(attribute) {
+                    let rest = &html[start + attribute.len()..];
+                    let file = &rest[..rest.find('"').unwrap()];
+                    assert!(
+                        bundled.contains(&file),
+                        "{page} loads {file}, which is not bundled"
+                    );
+                    found += 1;
+                }
             }
+            assert_eq!(found, expected, "{page}");
         }
-        // The stylesheet, the script, and the header icon.
-        assert_eq!(found, 3);
+    }
+
+    #[test]
+    fn pages_can_only_forward_read_and_open_requests() {
+        // Pages may pass requests through the background script to the host;
+        // `add` stays behind its own message so the URL is always resolved.
+        let background = std::str::from_utf8(include_bytes!("../extension/background.js")).unwrap();
+        assert!(background.contains(r#"new Set(["lookup", "search", "open_pdf"])"#));
+    }
+
+    #[test]
+    fn both_manifests_search_from_the_address_bar() {
+        for bytes in [CHROME_MANIFEST, FIREFOX_MANIFEST] {
+            assert_eq!(manifest(bytes)["omnibox"]["keyword"], json!("g"));
+        }
     }
 
     #[test]

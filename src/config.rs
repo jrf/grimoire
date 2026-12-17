@@ -173,7 +173,8 @@ impl Config {
     }
 }
 
-fn default_opener() -> &'static str {
+/// The platform's "open with the default app" command.
+pub fn default_opener() -> &'static str {
     if cfg!(target_os = "macos") {
         "open"
     } else {
