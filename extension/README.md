@@ -58,7 +58,8 @@ again and click reload on the extension.
 
 ## Use it
 
-- Click the toolbar icon, then **Add this page**, or
+- Click the toolbar icon, check what it will import as (arXiv ID, DOI,
+  PubMed ID, or the URL), then **Add** (or press Enter), or
 - press **⌘⇧G** / **Ctrl+Shift+G**, or
 - right-click the page or a link, then **Add … to Grimoire**.
 
@@ -94,6 +95,6 @@ app, which would need its own bridge to grimoire.
 - **Wrong library.** Re-run `grimoire browser install` with the library you want
   active (for example `GRIM_LIBRARY=~/Work grimoire browser install`).
 - **Nothing imported (status "skipped").** A matching DOI or title already
-  exists. Tick *Import even if it already exists* in the popup to add it anyway.
+  exists. Tick *import again* in the popup to add it anyway.
 
 [native messaging]: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging
