@@ -17,7 +17,18 @@ struct ExportEntry {
     reference: Reference,
 }
 
-pub fn run(library: &Path, format: &str, output: Option<&Path>, tags: &[String]) -> Result<()> {
+pub fn run(
+    library: &Path,
+    format: &str,
+    output: Option<&Path>,
+    tags: &[String],
+    keys: &[String],
+) -> Result<()> {
+    // Named keys must all exist, so a typo is an error rather than a
+    // silently shorter export.
+    for key in keys {
+        crate::cli::reference_dir(library, key)?;
+    }
     let dirs = storage::list_ref_dirs(library)?;
 
     let mut entries = Vec::new();
@@ -36,6 +47,9 @@ pub fn run(library: &Path, format: &str, output: Option<&Path>, tags: &[String])
     // Keep only references carrying at least one of the requested tags.
     if !tags.is_empty() {
         entries.retain(|e| e.reference.tags.iter().any(|t| tags.contains(t)));
+    }
+    if !keys.is_empty() {
+        entries.retain(|e| keys.contains(&e.key));
     }
 
     let rendered = match format.to_lowercase().as_str() {
@@ -275,6 +289,26 @@ fn to_hayagriva(r: &Reference) -> HayagrivaEntry {
 mod tests {
     use super::{to_bibtex, to_hayagriva};
     use crate::model::Reference;
+
+    #[test]
+    fn exports_only_the_named_keys_and_rejects_unknown_ones() {
+        let library = tempfile::tempdir().unwrap();
+        for key in ["alpha-2026-one", "beta-2026-two"] {
+            let directory = library.path().join(key);
+            std::fs::create_dir(&directory).unwrap();
+            std::fs::write(directory.join("info.toml"), format!("title = \"{key}\"\n")).unwrap();
+        }
+        let output = library.path().join("out.bib");
+        let keys = ["beta-2026-two".to_string()];
+        super::run(library.path(), "bibtex", Some(&output), &[], &keys).unwrap();
+        let bib = std::fs::read_to_string(&output).unwrap();
+        assert!(
+            bib.contains("{beta-2026-two,") && !bib.contains("alpha-2026-one"),
+            "{bib}"
+        );
+        let typo = ["beta-2026-tw".to_string()];
+        assert!(super::run(library.path(), "bibtex", Some(&output), &[], &typo).is_err());
+    }
 
     #[test]
     fn exports_books_as_bibtex_books() {

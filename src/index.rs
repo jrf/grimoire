@@ -203,7 +203,7 @@ impl Index {
 
         let mut stmt = self.conn.prepare(
             "SELECT r.dir_name, r.title, r.authors, r.year,
-                    snippet(reference_fts, 0, '{{', '}}', '...', 20) as snippet
+                    snippet(reference_fts, -1, '{{', '}}', '...', 20) as snippet
              FROM reference_fts fts
              JOIN reference r ON r.rowid = fts.rowid
              WHERE reference_fts MATCH ?1
@@ -211,10 +211,16 @@ impl Index {
         )?;
 
         let hits = stmt.query_map(params![fts_query], |row| {
+            let authors: String = row.get(2)?;
             Ok(SearchHit {
                 dir_name: row.get(0)?,
                 title: row.get(1)?,
-                authors: row.get(2)?,
+                // Stored joined with "; " for the full-text index.
+                authors: authors
+                    .split("; ")
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .collect(),
                 year: row.get(3)?,
                 snippet: row.get(4)?,
             })
@@ -250,11 +256,51 @@ fn find_pdf(dir: &Path, r: &crate::model::Reference) -> Option<std::path::PathBu
     })
 }
 
+/// A full-text search hit. `key` and `authors` match `list`/`show`.
+#[cfg(test)]
+mod tests {
+    use super::Index;
+
+    #[test]
+    fn search_hits_use_list_field_names_and_match_body_text() {
+        let library = tempfile::tempdir().unwrap();
+        let index = Index::open(library.path()).unwrap();
+        let reference: crate::model::Reference = toml::from_str(
+            "title = \"Synthetic video study\"\nauthors = [\"Ada Example\", \"Bo Sample\"]\nyear = 2026\n",
+        )
+        .unwrap();
+        index
+            .upsert_with_fulltext(
+                "example-2026-synthetic",
+                &reference,
+                Some("Clips are invariant to hand-crafted augmentations."),
+            )
+            .unwrap();
+        let hits = index.search_with_limit("augmentations", None).unwrap();
+        let hit = serde_json::to_value(&hits[0]).unwrap();
+        assert_eq!(hit["key"], "example-2026-synthetic");
+        assert_eq!(
+            hit["authors"],
+            serde_json::json!(["Ada Example", "Bo Sample"])
+        );
+        // The snippet comes from where the words matched, not the title.
+        assert!(
+            hit["snippet"]
+                .as_str()
+                .unwrap()
+                .contains("{{augmentations}}"),
+            "{hit}"
+        );
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct SearchHit {
+    #[serde(rename = "key")]
     pub dir_name: String,
     pub title: String,
-    pub authors: String,
+    pub authors: Vec<String>,
     pub year: Option<u16>,
+    /// The best-matching passage, matched words wrapped in `{{ }}`.
     pub snippet: String,
 }

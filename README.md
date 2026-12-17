@@ -30,8 +30,11 @@ grimoire                        # browse; a trailing word pre-fills search
 grimoire add 1706.03762         # arXiv id, DOI, URL, or PDF; each input is separate
 grimoire add --kind book --title "Understanding Analysis" --author "Stephen Abbott" book.pdf
 grimoire import-derived abbott-2015-understanding --docling document.json
-grimoire list --tag video
+grimoire list --tag video      # --fields key,year,title for chosen columns
 grimoire show vaswani-2017-attention
+grimoire lookup https://arxiv.org/abs/1706.03762   # key for an arXiv id or DOI, in any form
+grimoire tags                   # every tag with its count
+grimoire text vaswani-2017-attention   # full text: Docling Markdown, else the PDF; --max-chars
 grimoire search "attention model"
 grimoire semantic "retrieval limitations"
 grimoire path vaswani-2017-attention
@@ -40,7 +43,7 @@ grimoire update KEY --add-tag foundational   # dry run; --apply writes
 grimoire enrich KEY             # enrich --all for the library; --apply writes
 grimoire remove KEY             # dry run; --apply moves it to .trash
 grimoire dedup                  # --keep KEY --apply moves the rest to .trash
-grimoire export -f hayagriva    # yaml, json, bibtex, hayagriva; -o file; --tag
+grimoire export -f hayagriva    # yaml, json, bibtex, hayagriva; -o file; --tag; --key
 grimoire backfill               # --check, --pdfs-only, --abstracts-only
 grimoire reindex
 grimoire semantic-index         # --force rebuilds every embedding
@@ -48,9 +51,20 @@ grimoire validate               # --fix
 grimoire completions fish       # bash, zsh, fish, elvish, powershell
 ```
 
-`show`, `path`, `cite`, `update`, and `enrich` take an exact key. `update` sets title, authors, year, DOI, arXiv id, journal, abstract, and tags. A duplicate DOI or normalized title is skipped unless `add --force`. `validate --fix`, `backfill`, `reindex`, `semantic-index`, and `add` write immediately.
+`show`, `path`, `text`, `cite`, `update`, and `enrich` take an exact key. `update` sets title, authors, year, DOI, arXiv id, journal, abstract, and tags. A duplicate DOI or normalized title is skipped unless `add --force`. `validate --fix`, `backfill`, `reindex`, `semantic-index`, and `add` write immediately.
 
 `--json` prints `{ok, data, warnings, errors}` on stdout. Progress goes to stderr. `export` prints its own format; use `export --format json` for a JSON export.
+
+### Scripts and AI agents
+
+Every command takes `--json`. A failure exits 1, with `ok: false` and the reason in `errors`. Entries from `list`, `show`, `lookup` and `search` share field names (`key`, `title`, `authors` as a list, `year`, …). Useful patterns:
+
+- **Already have it?** `grimoire lookup <id-or-url>` exits 0 and prints the key, or exits 1. Run it before `add`, which fetches from the network.
+- **Small listings.** `grimoire --json list --fields key,year,title`. The full listing includes every abstract, about 400 KB for 180 papers.
+- **Reading a paper.** `grimoire text KEY --max-chars 20000`. In JSON, `source` says where the text came from: `docling` is Markdown with headings and tables; `pdf` is rougher. `chars` and `truncated` tell you whether you have the whole document.
+- **Finding passages.** `grimoire search` matches words in titles, abstracts, tags and PDF text, and returns a snippet of where each paper matched. `grimoire --json semantic "…" --per-paper 3` returns passages with page numbers, ranked by meaning.
+- **Tagging.** `grimoire tags` first, so new tags reuse existing ones and their capitalization.
+- **Citing.** `grimoire export -f bibtex --key KEY` (repeatable) gives BibTeX for exactly those papers.
 
 ### Keys
 

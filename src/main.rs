@@ -62,10 +62,30 @@ enum Command {
         /// Maximum number of references to return
         #[arg(short, long)]
         limit: Option<usize>,
+        /// Only these fields, comma-separated (for example key,title,year).
+        /// With --json each entry holds just these; otherwise they are the
+        /// tab-separated columns.
+        #[arg(short, long, value_delimiter = ',')]
+        fields: Vec<String>,
     },
     /// Show one reference by its library key
     Show { key: String },
-    /// Search the full-text reference index
+    /// Print the key of the reference with an arXiv ID or DOI; exits 1 if none
+    ///
+    /// Accepts any form `add` does: a bare or versioned ID, arXiv:…, or an
+    /// arxiv.org, doi.org or publisher URL. Exits 1 if the library lacks it,
+    /// so it can guard `add`.
+    Lookup { input: String },
+    /// List every tag with how many references carry it, most used first
+    Tags,
+    /// Print a reference's full text: Docling Markdown if converted, else the PDF's text
+    Text {
+        key: String,
+        /// Print at most this many characters, from the start
+        #[arg(long)]
+        max_chars: Option<usize>,
+    },
+    /// Search titles, authors, abstracts, tags and PDF text (full-text index)
     Search {
         #[arg(required = true)]
         query: Vec<String>,
@@ -235,6 +255,9 @@ enum Command {
         /// Only export references carrying this tag (repeatable; matches any)
         #[arg(short, long)]
         tag: Vec<String>,
+        /// Only export these references (repeatable)
+        #[arg(short, long)]
+        key: Vec<String>,
     },
     /// Fetch missing PDFs and abstracts for existing entries (open-access only)
     Backfill {
@@ -347,8 +370,31 @@ fn run(cli: Cli) -> Result<()> {
             };
             tui::browse(&config, &library, initial.as_deref())
         }
-        Some(Command::List { query, tag, limit }) => {
+        Some(Command::List {
+            query,
+            tag,
+            limit,
+            fields,
+        }) => {
             let (records, warnings) = cli::list(&library, query.as_deref(), &tag, limit)?;
+            if !fields.is_empty() {
+                let rows = cli::select_fields(&records, &fields)?;
+                return if cli.json {
+                    cli::print_json_with_warnings(rows, warnings)
+                } else {
+                    for warning in warnings {
+                        eprintln!("warning: {warning}");
+                    }
+                    for row in rows {
+                        let columns: Vec<String> = fields
+                            .iter()
+                            .map(|field| cli::plain_value(&row[field.as_str()]))
+                            .collect();
+                        println!("{}", columns.join("\t"));
+                    }
+                    Ok(())
+                };
+            }
             if cli.json {
                 cli::print_json_with_warnings(records, warnings)
             } else {
@@ -376,6 +422,57 @@ fn run(cli: Cli) -> Result<()> {
                 cli::print_json(record)
             } else {
                 println!("{}", toml::to_string_pretty(&record.reference)?);
+                Ok(())
+            }
+        }
+        Some(Command::Lookup { input }) => {
+            let found = cli::lookup(&library, &input)?
+                .with_context(|| format!("Not in the library: {}", input.trim()))?;
+            if cli.json {
+                cli::print_json(found)
+            } else {
+                println!("{}", found.key);
+                Ok(())
+            }
+        }
+        Some(Command::Tags) => {
+            let (records, warnings) = cli::records(&library)?;
+            let tags: Vec<_> = cli::tag_counts(&records)
+                .into_iter()
+                .map(|(name, count)| serde_json::json!({ "name": name, "count": count }))
+                .collect();
+            if cli.json {
+                cli::print_json_with_warnings(tags, warnings)
+            } else {
+                for warning in warnings {
+                    eprintln!("warning: {warning}");
+                }
+                for tag in tags {
+                    println!(
+                        "{}\t{}",
+                        tag["count"],
+                        tag["name"].as_str().unwrap_or_default()
+                    );
+                }
+                Ok(())
+            }
+        }
+        Some(Command::Text { key, max_chars }) => {
+            let text = cli::full_text(&library, &key, max_chars)?;
+            if cli.json {
+                cli::print_json(text)
+            } else {
+                print!("{}", text.text);
+                if !text.text.ends_with('\n') {
+                    println!();
+                }
+                if text.truncated {
+                    eprintln!(
+                        "[truncated: printed {} of {} characters]",
+                        max_chars.unwrap_or_default(),
+                        text.chars
+                    );
+                }
                 Ok(())
             }
         }
@@ -720,12 +817,13 @@ fn run(cli: Cli) -> Result<()> {
             format,
             output,
             tag,
+            key,
         }) => {
             anyhow::ensure!(
                 !cli.json,
                 "Global --json is not valid for export; use `export --format json`"
             );
-            export::run(&library, &format, output.as_deref(), &tag)
+            export::run(&library, &format, output.as_deref(), &tag, &key)
         }
         Some(Command::Backfill {
             pdfs_only,
