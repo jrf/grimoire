@@ -107,7 +107,7 @@ Directories are `{lastname}-{year}-{title-word}`, skipping `a`, `an`, `the`, `on
 
 ## Configuration
 
-Optional. `~/.config/grimoire/config.toml`:
+Optional. `~/.config/grimoire/config.toml` (or `$XDG_CONFIG_HOME/grimoire/`; the platform config dir, e.g. `~/Library/Application Support/grimoire` on macOS, is the last fallback):
 
 ```toml
 library = "~/Papers" # default
