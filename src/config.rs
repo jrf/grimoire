@@ -166,11 +166,39 @@ impl Config {
     }
 
     fn config_path() -> PathBuf {
-        dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("grimoire")
-            .join("config.toml")
+        config_dir_from(
+            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+            dirs::home_dir(),
+            dirs::config_dir(),
+        )
+        .join("config.toml")
     }
+}
+
+/// The first existing of `$XDG_CONFIG_HOME/grimoire`, `~/.config/grimoire`,
+/// and the platform config dir (`~/Library/Application Support/grimoire` on
+/// macOS); if none exists, the first candidate. `~/.config` comes before the
+/// platform dir so dotfiles work on macOS the same way as on Linux.
+fn config_dir_from(
+    xdg_config_home: Option<PathBuf>,
+    home: Option<PathBuf>,
+    native: Option<PathBuf>,
+) -> PathBuf {
+    let candidates: Vec<PathBuf> = [
+        xdg_config_home.filter(|dir| dir.is_absolute()),
+        home.map(|home| home.join(".config")),
+        native,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join("grimoire"))
+    .collect();
+    candidates
+        .iter()
+        .find(|dir| dir.is_dir())
+        .or(candidates.first())
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("grimoire"))
 }
 
 /// The platform's "open with the default app" command.
@@ -184,8 +212,9 @@ pub fn default_opener() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, EmbeddingOutput, ExternalCommand, default_opener};
+    use super::{Config, EmbeddingOutput, ExternalCommand, config_dir_from, default_opener};
     use serde::Deserialize;
+    use std::path::PathBuf;
 
     #[derive(Deserialize)]
     struct TestConfig {
@@ -248,5 +277,36 @@ mod tests {
         assert_eq!(config.embedding.model_file, "model.onnx");
         assert_eq!(config.embedding.output, Some(EmbeddingOutput::Index(2)));
         assert_eq!(config.embedding.pooling, "mean");
+    }
+
+    #[test]
+    fn config_dir_prefers_xdg_then_dot_config_then_native() {
+        let root = tempfile::tempdir().unwrap();
+        let xdg = root.path().join("xdg");
+        let home = root.path().join("home");
+        let native = root.path().join("native");
+        let dir = || config_dir_from(Some(xdg.clone()), Some(home.clone()), Some(native.clone()));
+
+        // Nothing exists yet: the first candidate is the default.
+        assert_eq!(dir(), xdg.join("grimoire"));
+
+        std::fs::create_dir_all(native.join("grimoire")).unwrap();
+        assert_eq!(dir(), native.join("grimoire"));
+
+        std::fs::create_dir_all(home.join(".config/grimoire")).unwrap();
+        assert_eq!(dir(), home.join(".config/grimoire"));
+
+        std::fs::create_dir_all(xdg.join("grimoire")).unwrap();
+        assert_eq!(dir(), xdg.join("grimoire"));
+    }
+
+    #[test]
+    fn config_dir_ignores_relative_xdg_config_home() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        std::fs::create_dir_all(home.join(".config/grimoire")).unwrap();
+
+        let dir = config_dir_from(Some(PathBuf::from("relative")), Some(home.clone()), None);
+        assert_eq!(dir, home.join(".config/grimoire"));
     }
 }
